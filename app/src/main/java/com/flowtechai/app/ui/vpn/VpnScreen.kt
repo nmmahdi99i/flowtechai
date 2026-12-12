@@ -78,7 +78,6 @@ fun VpnScreen(
     onShowMessage: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    // 0: فروش‌های ثبت‌شده | 1: مدیریت پلن‌ها
     var subTab by rememberSaveable { mutableIntStateOf(0) }
 
     var showSaleDialog by remember { mutableStateOf(false) }
@@ -100,7 +99,7 @@ fun VpnScreen(
                 preselectedPlanForSale = null
                 editingSale = null
             },
-            onSave = { planId, planName, vol, price, profit, dur, day, accId, tgId, custName, notes ->
+            onSave = { planId, planName, vol, price, profit, dur, day, accId, tgId, custName, notes, hasWarranty, warrantyDays ->
                 viewModel.saveSale(
                     existing = editingSale,
                     planId = planId,
@@ -113,7 +112,9 @@ fun VpnScreen(
                     accountIdentifier = accId,
                     customerTelegramId = tgId,
                     customerName = custName,
-                    notes = notes
+                    notes = notes,
+                    hasWarranty = hasWarranty,
+                    warrantyDays = warrantyDays
                 )
                 onShowMessage(if (editingSale == null) "فروش فیلترشکن با سود آنی ثبت شد" else "فروش ویرایش شد")
                 showSaleDialog = false
@@ -130,9 +131,18 @@ fun VpnScreen(
                 showPlanDialog = false
                 editingPlan = null
             },
-            onSave = { name, vol, price, profit, dur ->
-                viewModel.savePlan(editingPlan, name, vol, price, profit, dur)
-                onShowMessage(if (editingPlan == null) "پلن جدید فیلترشکن اضافه شد" else "قیمت و سود پلن به‌روزرسانی شد")
+            onSave = { name, vol, price, profit, dur, hasWarranty, defaultWarrantyDays ->
+                viewModel.savePlan(
+                    existing = editingPlan,
+                    name = name,
+                    volumeGb = vol,
+                    defaultSalePrice = price,
+                    defaultProfit = profit,
+                    defaultDurationDays = dur,
+                    hasWarranty = hasWarranty,
+                    defaultWarrantyDays = defaultWarrantyDays
+                )
+                onShowMessage(if (editingPlan == null) "پلن جدید فیلترشکن اضافه شد" else "پلن فیلترشکن به‌روزرسانی شد")
                 showPlanDialog = false
                 editingPlan = null
             }
@@ -170,7 +180,6 @@ fun VpnScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // ۱. هدر
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -206,7 +215,6 @@ fun VpnScreen(
             }
         }
 
-        // ۲. کارت‌های آمار سریع
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -233,7 +241,6 @@ fun VpnScreen(
             }
         }
 
-        // ۳. نوار فروش سریع پلن‌های آماده (تک‌کلیک برای ثبت فروش)
         if (state.plans.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,7 +270,6 @@ fun VpnScreen(
             }
         }
 
-        // ۴. زیرتب‌ها
         item {
             Row(
                 modifier = Modifier
@@ -302,7 +308,6 @@ fun VpnScreen(
         }
 
         if (subTab == 0) {
-            // جستجوی فروش‌ها
             item {
                 OutlinedTextField(
                     value = state.searchQuery,
@@ -363,7 +368,6 @@ fun VpnScreen(
                 }
             }
         } else {
-            // مدیریت پلن‌ها و افزودن پلن جدید
             item {
                 Button(
                     onClick = { showPlanDialog = true },
@@ -474,6 +478,11 @@ private fun VpnSaleCard(
 ) {
     val saleDate = JalaliCalendar.epochDayToJalali(sale.saleEpochDay).formatNumeric()
     val endDate = JalaliCalendar.epochDayToJalali(sale.endEpochDay).formatNumeric()
+    val warrantyBadge = if (sale.isWithoutWarranty) {
+        "بدون گارانتی"
+    } else {
+        "گارانتی ${JalaliCalendar.toPersianDigits(sale.effectiveWarrantyDays.toString())} روزه"
+    }
 
     FlowGlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -525,11 +534,19 @@ private fun VpnSaleCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "خرید: $saleDate  •  انقضا: $endDate",
-                    fontSize = 11.sp,
-                    color = TextMuted
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "خرید: $saleDate  •  انقضا: $endDate",
+                        fontSize = 11.sp,
+                        color = TextMuted
+                    )
+                    Text(
+                        text = warrantyBadge,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (sale.isWithoutWarranty) DangerRose else AccentCyan
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(onClick = onIssueInvoice, modifier = Modifier.size(30.dp)) {
                         Icon(Icons.Rounded.ReceiptLong, contentDescription = "فاکتور", tint = AccentBlue, modifier = Modifier.size(17.dp))
@@ -552,6 +569,12 @@ private fun VpnPlanManageCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val warrantyLabel = if (plan.isWithoutWarranty) {
+        "بدون گارانتی"
+    } else {
+        "گارانتی پیش‌فرض: ${JalaliCalendar.toPersianDigits(plan.effectiveDefaultWarrantyDays.toString())} روزه"
+    }
+
     FlowGlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
@@ -573,6 +596,11 @@ private fun VpnPlanManageCard(
                     text = "فروش: ${JalaliCalendar.formatToman(plan.defaultSalePrice)}  •  سود: ${JalaliCalendar.formatToman(plan.defaultProfit)}",
                     fontSize = 11.sp,
                     color = ProfitGreen
+                )
+                Text(
+                    text = warrantyLabel,
+                    fontSize = 10.sp,
+                    color = if (plan.isWithoutWarranty) DangerRose else AccentCyan
                 )
             }
             Row {
