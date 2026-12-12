@@ -16,6 +16,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +45,7 @@ import com.flowtechai.app.ui.theme.AccentCyan
 import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.BgSurface
+import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
 import com.flowtechai.app.ui.theme.ProfitGreen
@@ -80,7 +83,7 @@ private fun VpnDialogShell(
 }
 
 /**
- * دیالوگ تعریف یا ویرایش پلن فیلترشکن (۱۵، ۳۰، ۵۰، ۸۰، ۱۰۰ گیگ یا هر حجم دلخواه)
+ * دیالوگ تعریف یا ویرایش پلن فیلترشکن (همراه با تنظیمات گارانتی و مهلت پیش‌فرض)
  */
 @Composable
 fun AddOrEditVpnPlanDialog(
@@ -91,7 +94,9 @@ fun AddOrEditVpnPlanDialog(
         volumeGb: Int,
         defaultSalePrice: Long,
         defaultProfit: Long,
-        defaultDurationDays: Int
+        defaultDurationDays: Int,
+        hasWarranty: Boolean,
+        defaultWarrantyDays: Int
     ) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
@@ -99,6 +104,16 @@ fun AddOrEditVpnPlanDialog(
     var priceText by remember { mutableStateOf(existing?.defaultSalePrice?.toString() ?: "") }
     var profitText by remember { mutableStateOf(existing?.defaultProfit?.toString() ?: "") }
     var durationText by remember { mutableStateOf((existing?.defaultDurationDays ?: 30).toString()) }
+    var hasWarranty by remember { mutableStateOf(!(existing?.isWithoutWarranty ?: false)) }
+    var warrantyDaysText by remember {
+        mutableStateOf(
+            when {
+                existing != null && !existing.isWithoutWarranty -> existing.effectiveDefaultWarrantyDays.toString()
+                existing != null -> existing.defaultDurationDays.toString()
+                else -> "30"
+            }
+        )
+    }
 
     val parsedPrice = JalaliCalendar.parseAmountOrZero(priceText)
     val parsedProfit = JalaliCalendar.parseAmountOrZero(profitText)
@@ -107,7 +122,7 @@ fun AddOrEditVpnPlanDialog(
 
     VpnDialogShell(
         title = if (existing == null) "افزودن پلن فیلترشکن" else "ویرایش پلن فیلترشکن",
-        subtitle = "قیمت فروش و سود پیش‌فرض پلن را تعیین کنید (موقع فروش قابل تغییر است).",
+        subtitle = "قیمت فروش، سود و گارانتی پیش‌فرض پلن را تعیین کنید (موقع فروش قابل تغییر است).",
         onDismiss = onDismiss
     ) {
         Row(
@@ -169,6 +184,47 @@ fun AddOrEditVpnPlanDialog(
             )
         }
 
+        // تنظیم گارانتی پیش‌فرض پلن
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgDeep.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (hasWarranty) "دارای گارانتی (پیش‌فرض پلن)" else "بدون گارانتی (پیش‌فرض پلن)",
+                fontSize = 13.sp,
+                color = if (hasWarranty) ProfitGreen else DangerRose
+            )
+            Switch(
+                checked = hasWarranty,
+                onCheckedChange = { checked ->
+                    hasWarranty = checked
+                    if (checked && warrantyDaysText.isBlank()) {
+                        warrantyDaysText = durationText.ifBlank { "30" }
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AccentBlue
+                )
+            )
+        }
+
+        if (hasWarranty) {
+            FlowTextField(
+                value = warrantyDaysText,
+                onValueChange = { warrantyDaysText = it },
+                label = "مهلت گارانتی پیش‌فرض (روز)",
+                placeholder = durationText.ifBlank { "30" },
+                keyboardType = KeyboardType.Number,
+                supportingText = "هنگام ثبت فروش به‌طور خودکار پر می‌شود و قابل ویرایش است."
+            )
+        }
+
         if (parsedPrice > 0L) {
             Row(
                 modifier = Modifier
@@ -195,7 +251,10 @@ fun AddOrEditVpnPlanDialog(
                 enabled = parsedVolume > 0 && parsedPrice > 0L,
                 onClick = {
                     val dur = (JalaliCalendar.toEnglishDigits(durationText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
-                    onSave(name, parsedVolume, parsedPrice, parsedProfit, dur)
+                    val warDays = if (hasWarranty) {
+                        (JalaliCalendar.toEnglishDigits(warrantyDaysText).filter { it.isDigit() }.toIntOrNull() ?: dur).coerceAtLeast(1)
+                    } else 0
+                    onSave(name, parsedVolume, parsedPrice, parsedProfit, dur, hasWarranty, warDays)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = Color.White),
                 shape = RoundedCornerShape(12.dp)
@@ -207,7 +266,7 @@ fun AddOrEditVpnPlanDialog(
 }
 
 /**
- * دیالوگ ثبت یا ویرایش فروش فیلترشکن (سود آنی در همان روز ثبت + قابلیت تخفیف و انتخاب تاریخ گذشته)
+ * دیالوگ ثبت یا ویرایش فروش فیلترشکن (سود آنی + وراثت گارانتی از پلن و امکان تغییر دستی)
  */
 @Composable
 fun AddOrEditVpnSaleDialog(
@@ -226,7 +285,9 @@ fun AddOrEditVpnSaleDialog(
         accountIdentifier: String,
         customerTelegramId: String,
         customerName: String,
-        notes: String
+        notes: String,
+        hasWarranty: Boolean,
+        warrantyDays: Int
     ) -> Unit
 ) {
     val initialPlan = preselectedPlan ?: plans.firstOrNull { it.id == existingSale?.planId } ?: plans.firstOrNull()
@@ -241,6 +302,18 @@ fun AddOrEditVpnSaleDialog(
     var accountIdentifier by remember { mutableStateOf(existingSale?.accountIdentifier ?: "") }
     var customerTelegramId by remember { mutableStateOf(existingSale?.customerTelegramId ?: "") }
     var customerName by remember { mutableStateOf(existingSale?.customerName ?: "") }
+    var hasWarranty by remember {
+        mutableStateOf(!(existingSale?.isWithoutWarranty ?: initialPlan?.isWithoutWarranty ?: false))
+    }
+    var warrantyDaysText by remember {
+        mutableStateOf(
+            when {
+                existingSale != null -> (if (existingSale.isWithoutWarranty) existingSale.durationDays else existingSale.effectiveWarrantyDays).toString()
+                initialPlan != null -> (if (initialPlan.isWithoutWarranty) initialPlan.defaultDurationDays else initialPlan.effectiveDefaultWarrantyDays).toString()
+                else -> "30"
+            }
+        )
+    }
     var notes by remember { mutableStateOf(existingSale?.notes ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -248,7 +321,11 @@ fun AddOrEditVpnSaleDialog(
     val parsedProfit = JalaliCalendar.parseAmountOrZero(profitText)
     val parsedVolume = (JalaliCalendar.toEnglishDigits(volumeText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
     val parsedDuration = (JalaliCalendar.toEnglishDigits(durationText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
+    val parsedWarrantyDays = if (hasWarranty) {
+        (JalaliCalendar.toEnglishDigits(warrantyDaysText).filter { it.isDigit() }.toIntOrNull() ?: parsedDuration).coerceAtLeast(1)
+    } else 0
     val endEpochPreview = saleEpochDay + parsedDuration - 1L
+    val warrantyEndPreview = saleEpochDay + parsedWarrantyDays.coerceAtLeast(1) - 1L
 
     if (showDatePicker) {
         JalaliDatePickerDialog(
@@ -267,7 +344,6 @@ fun AddOrEditVpnSaleDialog(
         subtitle = "سود این فروش به صورت آنی و کامل در همان تاریخ ثبت می‌شود.",
         onDismiss = onDismiss
     ) {
-        // چیپ‌های انتخاب سریع پلن‌های ۱۵ تا ۱۰۰ گیگ
         if (plans.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("انتخاب سریع پلن:", fontSize = 12.sp, color = TextSecondary)
@@ -295,6 +371,8 @@ fun AddOrEditVpnSaleDialog(
                                     salePriceText = plan.defaultSalePrice.toString()
                                     profitText = plan.defaultProfit.toString()
                                     durationText = plan.defaultDurationDays.toString()
+                                    hasWarranty = !plan.isWithoutWarranty
+                                    warrantyDaysText = (if (plan.isWithoutWarranty) plan.defaultDurationDays else plan.effectiveDefaultWarrantyDays).toString()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
@@ -385,29 +463,81 @@ fun AddOrEditVpnSaleDialog(
             onClick = { showDatePicker = true }
         )
 
-        // کارت پیش‌نمایش سود آنی و تاریخ انقضا
+        // وضعیت و مهلت گارانتی این فروش
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgDeep.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (hasWarranty) "دارای گارانتی (در فاکتور درج شود)" else "بدون گارانتی",
+                fontSize = 13.sp,
+                color = if (hasWarranty) ProfitGreen else DangerRose
+            )
+            Switch(
+                checked = hasWarranty,
+                onCheckedChange = { checked ->
+                    hasWarranty = checked
+                    if (checked && warrantyDaysText.isBlank()) {
+                        warrantyDaysText = parsedDuration.toString()
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AccentBlue
+                )
+            )
+        }
+
+        if (hasWarranty) {
+            FlowTextField(
+                value = warrantyDaysText,
+                onValueChange = { warrantyDaysText = it },
+                label = "مهلت گارانتی این فروش (روز)",
+                placeholder = parsedDuration.toString(),
+                keyboardType = KeyboardType.Number
+            )
+        }
+
+        // کارت پیش‌نمایش سود آنی، انقضا و گارانتی
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(ProfitGreen.copy(alpha = 0.1f))
-                .border(1.dp, ProfitGreen.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                .background(AccentPurple.copy(alpha = 0.12f))
+                .border(1.dp, AccentPurple.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("سود آنی ثبت‌شده در این روز:", fontSize = 12.sp, color = TextSecondary)
-                Text(JalaliCalendar.formatToman(parsedProfit, showPlus = true), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ProfitGreen)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("سود آنی ثبت‌شده:", fontSize = 12.sp, color = TextSecondary)
+                Text(
+                    text = JalaliCalendar.formatToman(parsedProfit, showPlus = true),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ProfitGreen
+                )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("تاریخ انقضای سرویس:", fontSize = 11.sp, color = TextSecondary)
-                Text(JalaliCalendar.epochDayToJalali(endEpochPreview).formatReadable(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AccentCyan)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("تاریخ انقضا:", fontSize = 11.sp, color = TextSecondary)
+                Text(JalaliCalendar.epochDayToJalali(endEpochPreview).formatReadable(), fontSize = 11.sp, color = AccentCyan)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("گارانتی فاکتور:", fontSize = 11.sp, color = TextSecondary)
+                Text(
+                    text = if (hasWarranty) {
+                        "${JalaliCalendar.toPersianDigits(parsedWarrantyDays.toString())} روزه (تا ${JalaliCalendar.epochDayToJalali(warrantyEndPreview).formatNumeric()})"
+                    } else {
+                        "بدون گارانتی"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hasWarranty) ProfitGreen else DangerRose
+                )
             }
         }
 
@@ -439,13 +569,15 @@ fun AddOrEditVpnSaleDialog(
                         accountIdentifier,
                         customerTelegramId,
                         customerName,
-                        notes
+                        notes,
+                        hasWarranty,
+                        parsedWarrantyDays
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text(if (existingSale == null) "ثبت فروش آنی" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)
+                Text(if (existingSale == null) "ثبت فروش" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)
             }
         }
     }
