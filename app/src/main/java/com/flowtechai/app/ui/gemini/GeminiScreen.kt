@@ -84,10 +84,8 @@ fun GeminiScreen(
     onShowMessage: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    // 0: فمیلی‌ها و اسلات‌ها | 1: نزدیک به تمدید | 2: تاریخچه گارانتی
     var subTab by rememberSaveable { mutableIntStateOf(0) }
 
-    // مدیریت وضعیت دیالوگ‌ها
     var showAddOwnerDialog by remember { mutableStateOf(false) }
     var editingOwner by remember { mutableStateOf<FamilyOwnerEntity?>(null) }
     var deletingOwner by remember { mutableStateOf<OwnerWithSlots?>(null) }
@@ -102,7 +100,6 @@ fun GeminiScreen(
     var refundingMember by remember { mutableStateOf<MemberUiModel?>(null) }
     var deletingMember by remember { mutableStateOf<MemberUiModel?>(null) }
 
-    // دیالوگ‌های Owner
     if (showAddOwnerDialog || editingOwner != null) {
         AddOrEditOwnerDialog(
             existing = editingOwner,
@@ -159,7 +156,6 @@ fun GeminiScreen(
         )
     }
 
-    // دیالوگ‌های Member
     if (showAddMemberDialog || editingMember != null || renewingMember != null) {
         val dialogTitle = when {
             editingMember != null -> "ویرایش اکانت ممبر"
@@ -180,7 +176,7 @@ fun GeminiScreen(
                     editingMember = null
                     renewingMember = null
                 },
-                onSave = { ownerId, email, tg, name, price, cost, duration, startDay, notes ->
+                onSave = { ownerId, email, tg, name, price, cost, duration, startDay, notes, hasWarranty, warrantyDays ->
                     viewModel.saveMember(
                         existing = editingMember?.member,
                         ownerId = ownerId,
@@ -191,7 +187,9 @@ fun GeminiScreen(
                         costPrice = cost,
                         durationDays = duration,
                         startEpochDay = startDay,
-                        notes = notes
+                        notes = notes,
+                        hasWarranty = hasWarranty,
+                        warrantyDays = warrantyDays
                     )
                     val msg = when {
                         editingMember != null -> "اکانت ممبر ویرایش شد"
@@ -298,13 +296,11 @@ fun GeminiScreen(
         )
     }
 
-    // چیدمان اصلی صفحه جمنای فمیلی
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // ۱. سربرگ و دکمه‌های افزودن Owner / Member
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -362,7 +358,6 @@ fun GeminiScreen(
             }
         }
 
-        // ۲. آمار سریع بالای صفحه
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -389,7 +384,6 @@ fun GeminiScreen(
             }
         }
 
-        // ۳. نوار جستجوی فوری پشتیبانی (با ۴ حرف اول جیمیل یا آیدی تلگرام)
         item {
             OutlinedTextField(
                 value = state.searchQuery,
@@ -426,7 +420,6 @@ fun GeminiScreen(
             )
         }
 
-        // اگر کاربر در حال جستجو است، نتایج فوری پشتیبانی نمایش داده شود
         if (state.searchQuery.isNotBlank()) {
             item {
                 Text(
@@ -453,7 +446,6 @@ fun GeminiScreen(
                 }
             }
         } else {
-            // ۴. زیرتب‌های بخش جمنای
             item {
                 GeminiSubTabs(
                     selected = subTab,
@@ -602,9 +594,6 @@ private fun GeminiSubTabs(
     }
 }
 
-/**
- * کارت ۵ اسلاته هر Family Owner
- */
 @Composable
 private fun OwnerSlotCard(
     ownerSlot: OwnerWithSlots,
@@ -625,7 +614,6 @@ private fun OwnerSlotCard(
         contentPadding = 15.dp
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // سربرگ کارت Owner
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -675,7 +663,6 @@ private fun OwnerSlotCard(
                 }
             }
 
-            // نوار گرافیکی اسلات‌های فمیلی (مثلاً ۳/۵ پر — ۲ جای خالی)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -719,7 +706,6 @@ private fun OwnerSlotCard(
                 }
             }
 
-            // دکمه‌های سریع کارت: افزودن ممبر و انتقال گروهی گارانتی
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -761,7 +747,6 @@ private fun OwnerSlotCard(
                 }
             }
 
-            // لیست اعضای فعال درون این فمیلی
             if (ownerSlot.activeMembers.isNotEmpty()) {
                 HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -781,7 +766,6 @@ private fun OwnerSlotCard(
                 )
             }
 
-            // اعضای منقضی یا عودت‌داده‌شده (قابل باز و بسته شدن)
             if (ownerSlot.inactiveOrExpiredMembers.isNotEmpty()) {
                 Text(
                     text = if (showArchived) {
@@ -866,6 +850,11 @@ private fun MemberCompactRow(
                 if (m.customerTelegramId.isNotBlank()) add(m.customerTelegramId)
                 add("روزانه ${JalaliCalendar.formatToman(item.dailyRateToday)}")
                 add("کل ${JalaliCalendar.formatToman(m.salePrice)}")
+                if (m.isWithoutWarranty) {
+                    add("بدون گارانتی")
+                } else if (m.warrantyDays > 0 && m.warrantyDays != m.durationDays) {
+                    add("گارانتی ${JalaliCalendar.toPersianDigits(m.effectiveWarrantyDays.toString())} روزه")
+                }
             }.joinToString(" • ")
             Text(
                 text = sub,
@@ -909,6 +898,21 @@ private fun SupportSearchResultCard(
     onIssueInvoice: () -> Unit
 ) {
     val m = item.member
+    val today = m.endEpochDay - item.remainingDays
+    val warrantyEndDay = m.startEpochDay + m.effectiveWarrantyDays - 1L
+    val warrantyRemaining = warrantyEndDay - today
+
+    val warrantyStatusText = when {
+        m.isWithoutWarranty -> "بدون گارانتی"
+        warrantyRemaining >= 0L -> "${JalaliCalendar.toPersianDigits(warrantyRemaining.toString())} روز گارانتی"
+        else -> "اتمام گارانتی"
+    }
+    val warrantyStatusColor = when {
+        m.isWithoutWarranty || warrantyRemaining < 0L -> DangerRose
+        warrantyRemaining > 3L -> ProfitGreen
+        else -> WarningAmber
+    }
+
     FlowGlassCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -937,14 +941,10 @@ private fun SupportSearchResultCard(
                     )
                 }
                 Text(
-                    text = if (item.remainingDays >= 0) {
-                        "${JalaliCalendar.toPersianDigits(item.remainingDays.toString())} روز گارانتی"
-                    } else {
-                        "منقضی"
-                    },
+                    text = warrantyStatusText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (item.remainingDays > 3) ProfitGreen else WarningAmber
+                    color = warrantyStatusColor
                 )
             }
 
