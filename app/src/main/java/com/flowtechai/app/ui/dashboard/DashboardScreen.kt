@@ -1,5 +1,6 @@
 package com.flowtechai.app.ui.dashboard
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,7 +59,6 @@ import com.flowtechai.app.ui.components.DailyTrendLineChart
 import com.flowtechai.app.ui.components.JalaliDatePickerDialog
 import com.flowtechai.app.ui.theme.AccentBlue
 import com.flowtechai.app.ui.theme.AccentCyan
-import com.flowtechai.app.ui.theme.AccentIndigo
 import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.DangerRose
@@ -70,6 +71,7 @@ import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
 import com.flowtechai.app.ui.theme.WarningAmber
 import com.flowtechai.app.util.JalaliCalendar
+import java.util.Locale
 
 @Composable
 fun DashboardScreen(
@@ -192,7 +194,7 @@ fun DashboardScreen(
             )
         }
 
-        // ۴. کارت اصلی درآمد کل محقق‌شده، بالقوه و سود خالص
+        // ۴. کارت اصلی درآمد کل محقق‌شده، بالقوه، سود خالص و درصد پر شدن درآمد
         item {
             HeroSummaryCard(summary = summary)
         }
@@ -214,6 +216,7 @@ fun DashboardScreen(
                     subtitle = "${JalaliCalendar.toPersianDigits(summary.activeGeminiMembersCount.toString())} اکانت فعال • روزشمار امروز: ${JalaliCalendar.formatToman(summary.geminiDailyRunRateToday)}",
                     realizedAmount = summary.geminiRealized,
                     secondaryLabel = "بالقوه: ${JalaliCalendar.formatToman(summary.geminiPotential)}",
+                    progressPercent = summary.geminiRealizationPercent,
                     accentColor = AccentBlue,
                     icon = Icons.Rounded.AutoAwesome,
                     onClick = onNavigateToGemini
@@ -362,6 +365,13 @@ private fun HeroSummaryCard(summary: PeriodFinancialSummary) {
                 }
             }
 
+            // نوار گرافیکی درصد پر شدن درآمد (رسیدن درآمد اصلی به بالقوه)
+            RevenueFillProgressBar(
+                percent = summary.realizationPercent,
+                realizedTotal = summary.cumulativeRealizedTotal,
+                potentialTotal = summary.cumulativePotentialTotal
+            )
+
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
             Row(
@@ -383,6 +393,95 @@ private fun HeroSummaryCard(summary: PeriodFinancialSummary) {
                     accent = if (summary.netProfit >= 0L) ProfitGreen else DangerRose
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RevenueFillProgressBar(
+    percent: Float,
+    realizedTotal: Long,
+    potentialTotal: Long
+) {
+    val clamped = percent.coerceIn(0f, 100f)
+    val targetFraction = if (clamped > 0f) (clamped / 100f).coerceAtLeast(0.02f) else 0f
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        label = "revenueFillProgress"
+    )
+    val percentFa = JalaliCalendar.toPersianDigits(String.format(Locale.US, "%.1f", clamped))
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(BgDeep.copy(alpha = 0.58f))
+            .border(1.dp, AccentBlue.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "درصد پر شدن درآمد (محقق‌شده به بالقوه)",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = TextSecondary
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(AccentBlue.copy(alpha = 0.18f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "$percentFa٪",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AccentCyan
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(9.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+        ) {
+            if (animatedFraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedFraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(FlowAccentBrush)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "محقق‌شده: ${JalaliCalendar.formatToman(realizedTotal)}",
+                fontSize = 10.sp,
+                color = ProfitGreen,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "بالقوه: ${JalaliCalendar.formatToman(potentialTotal)}",
+                fontSize = 10.sp,
+                color = AccentPurple,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -432,6 +531,7 @@ private fun ProductRevenueCard(
     subtitle: String,
     realizedAmount: Long,
     secondaryLabel: String,
+    progressPercent: Float? = null,
     accentColor: Color,
     icon: ImageVector,
     onClick: () -> Unit
@@ -443,60 +543,109 @@ private fun ProductRevenueCard(
         cornerRadius = 18.dp,
         contentPadding = 14.dp
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accentColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accentColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontSize = 15.sp,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = JalaliCalendar.formatToman(realizedAmount),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = JalaliCalendar.formatToman(realizedAmount),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                    }
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = secondaryLabel,
+                        fontSize = 11.sp,
+                        color = AccentCyan
+                    )
+                }
+            }
+
+            if (progressPercent != null) {
+                val clamped = progressPercent.coerceIn(0f, 100f)
+                val targetFraction = if (clamped > 0f) (clamped / 100f).coerceAtLeast(0.02f) else 0f
+                val animatedFraction by animateFloatAsState(
+                    targetValue = targetFraction,
+                    label = "productFillProgress"
                 )
-                Text(
-                    text = secondaryLabel,
-                    fontSize = 11.sp,
-                    color = AccentCyan
-                )
+                val pctFa = JalaliCalendar.toPersianDigits(String.format(Locale.US, "%.1f", clamped))
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "درصد پر شدن جمنای",
+                            fontSize = 10.sp,
+                            color = TextMuted
+                        )
+                        Text(
+                            text = "$pctFa٪",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                    ) {
+                        if (animatedFraction > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animatedFraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(FlowAccentBrush)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
