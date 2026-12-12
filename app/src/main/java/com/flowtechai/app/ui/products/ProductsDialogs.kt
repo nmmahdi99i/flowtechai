@@ -16,6 +16,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,7 +87,7 @@ private fun ProductDialogShell(
 }
 
 /**
- * دیالوگ تعریف یا ویرایش محصول دلخواه (با انتخاب مدل درآمد آنی یا روزشمار)
+ * دیالوگ تعریف یا ویرایش محصول دلخواه (با انتخاب مدل درآمد + گارانتی و مهلت گارانتی پیش‌فرض)
  */
 @Composable
 fun AddOrEditCustomProductDialog(
@@ -96,7 +98,9 @@ fun AddOrEditCustomProductDialog(
         defaultSalePrice: Long,
         defaultProfit: Long,
         revenueModel: String,
-        defaultDurationDays: Int
+        defaultDurationDays: Int,
+        hasWarranty: Boolean,
+        defaultWarrantyDays: Int
     ) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
@@ -104,13 +108,23 @@ fun AddOrEditCustomProductDialog(
     var profitText by remember { mutableStateOf(existing?.defaultProfit?.let { if (it > 0L) it.toString() else "" } ?: "") }
     var revenueModel by remember { mutableStateOf(existing?.revenueModel ?: RevenueModel.INSTANT) }
     var durationText by remember { mutableStateOf((existing?.defaultDurationDays ?: 30).toString()) }
+    var hasWarranty by remember { mutableStateOf(!(existing?.isWithoutWarranty ?: false)) }
+    var warrantyDaysText by remember {
+        mutableStateOf(
+            when {
+                existing != null && !existing.isWithoutWarranty -> existing.effectiveDefaultWarrantyDays.toString()
+                existing != null -> existing.defaultDurationDays.toString()
+                else -> "30"
+            }
+        )
+    }
 
     val parsedPrice = JalaliCalendar.parseAmountOrZero(priceText)
     val parsedProfit = JalaliCalendar.parseAmountOrZero(profitText)
 
     ProductDialogShell(
         title = if (existing == null) "افزودن محصول جدید" else "ویرایش محصول",
-        subtitle = "محصولاتی مثل ChatGPT، Spotify، تلگرام پرمیوم یا هر سرویس دیگر را اضافه کنید.",
+        subtitle = "محصولاتی مثل ChatGPT، Spotify، تلگرام پرمیوم یا هر سرویس دیگر را با تنظیمات گارانتی تعریف کنید.",
         onDismiss = onDismiss
     ) {
         FlowTextField(
@@ -142,7 +156,6 @@ fun AddOrEditCustomProductDialog(
             )
         }
 
-        // انتخاب مدل درآمد (آنی یا روزشمار)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("مدل محاسبه درآمد:", fontSize = 12.sp, color = TextSecondary)
             Row(
@@ -186,6 +199,47 @@ fun AddOrEditCustomProductDialog(
             keyboardType = KeyboardType.Number
         )
 
+        // تنظیم گارانتی پیش‌فرض محصول آماده
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgDeep.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (hasWarranty) "دارای گارانتی (پیش‌فرض محصول)" else "بدون گارانتی (پیش‌فرض محصول)",
+                fontSize = 13.sp,
+                color = if (hasWarranty) ProfitGreen else DangerRose
+            )
+            Switch(
+                checked = hasWarranty,
+                onCheckedChange = { checked ->
+                    hasWarranty = checked
+                    if (checked && warrantyDaysText.isBlank()) {
+                        warrantyDaysText = durationText.ifBlank { "30" }
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AccentBlue
+                )
+            )
+        }
+
+        if (hasWarranty) {
+            FlowTextField(
+                value = warrantyDaysText,
+                onValueChange = { warrantyDaysText = it },
+                label = "مهلت گارانتی پیش‌فرض (روز)",
+                placeholder = durationText.ifBlank { "30" },
+                keyboardType = KeyboardType.Number,
+                supportingText = "هنگام ثبت فروش به‌طور خودکار پر می‌شود و قابل ویرایش است."
+            )
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
@@ -197,7 +251,10 @@ fun AddOrEditCustomProductDialog(
                 enabled = name.trim().isNotEmpty() && parsedPrice > 0L,
                 onClick = {
                     val dur = (JalaliCalendar.toEnglishDigits(durationText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
-                    onSave(name, parsedPrice, parsedProfit, revenueModel, dur)
+                    val warDays = if (hasWarranty) {
+                        (JalaliCalendar.toEnglishDigits(warrantyDaysText).filter { it.isDigit() }.toIntOrNull() ?: dur).coerceAtLeast(1)
+                    } else 0
+                    onSave(name, parsedPrice, parsedProfit, revenueModel, dur, hasWarranty, warDays)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = BgDeep),
                 shape = RoundedCornerShape(12.dp)
@@ -209,7 +266,7 @@ fun AddOrEditCustomProductDialog(
 }
 
 /**
- * دیالوگ ثبت یا ویرایش فروش یک محصول دلخواه
+ * دیالوگ ثبت یا ویرایش فروش یک محصول دلخواه (با وراثت خودکار گارانتی از محصول و امکان تغییر دستی)
  */
 @Composable
 fun AddOrEditCustomSaleDialog(
@@ -228,7 +285,9 @@ fun AddOrEditCustomSaleDialog(
         accountIdentifier: String,
         customerTelegramId: String,
         customerName: String,
-        notes: String
+        notes: String,
+        hasWarranty: Boolean,
+        warrantyDays: Int
     ) -> Unit
 ) {
     val initialProduct = preselectedProduct
@@ -245,13 +304,29 @@ fun AddOrEditCustomSaleDialog(
     var accountIdentifier by remember { mutableStateOf(existingSale?.accountIdentifier ?: "") }
     var customerTelegramId by remember { mutableStateOf(existingSale?.customerTelegramId ?: "") }
     var customerName by remember { mutableStateOf(existingSale?.customerName ?: "") }
+    var hasWarranty by remember {
+        mutableStateOf(!(existingSale?.isWithoutWarranty ?: initialProduct?.isWithoutWarranty ?: false))
+    }
+    var warrantyDaysText by remember {
+        mutableStateOf(
+            when {
+                existingSale != null -> (if (existingSale.isWithoutWarranty) existingSale.durationDays else existingSale.effectiveWarrantyDays).toString()
+                initialProduct != null -> (if (initialProduct.isWithoutWarranty) initialProduct.defaultDurationDays else initialProduct.effectiveDefaultWarrantyDays).toString()
+                else -> "30"
+            }
+        )
+    }
     var notes by remember { mutableStateOf(existingSale?.notes ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val parsedPrice = JalaliCalendar.parseAmountOrZero(priceText)
     val parsedProfit = JalaliCalendar.parseAmountOrZero(profitText)
     val parsedDuration = (JalaliCalendar.toEnglishDigits(durationText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
+    val parsedWarrantyDays = if (hasWarranty) {
+        (JalaliCalendar.toEnglishDigits(warrantyDaysText).filter { it.isDigit() }.toIntOrNull() ?: parsedDuration).coerceAtLeast(1)
+    } else 0
     val endEpochPreview = saleEpochDay + parsedDuration - 1L
+    val warrantyEndPreview = saleEpochDay + parsedWarrantyDays.coerceAtLeast(1) - 1L
     val dailyProfitPreview = if (parsedProfit > 0L) (parsedProfit.toDouble() / parsedDuration).roundToLong() else 0L
 
     if (showDatePicker) {
@@ -298,6 +373,8 @@ fun AddOrEditCustomSaleDialog(
                                     priceText = prod.defaultSalePrice.toString()
                                     profitText = prod.defaultProfit.toString()
                                     durationText = prod.defaultDurationDays.toString()
+                                    hasWarranty = !prod.isWithoutWarranty
+                                    warrantyDaysText = (if (prod.isWithoutWarranty) prod.defaultDurationDays else prod.effectiveDefaultWarrantyDays).toString()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
@@ -386,6 +463,46 @@ fun AddOrEditCustomSaleDialog(
             onClick = { showDatePicker = true }
         )
 
+        // وضعیت و مهلت گارانتی این فروش
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgDeep.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (hasWarranty) "دارای گارانتی (در فاکتور درج شود)" else "بدون گارانتی",
+                fontSize = 13.sp,
+                color = if (hasWarranty) ProfitGreen else DangerRose
+            )
+            Switch(
+                checked = hasWarranty,
+                onCheckedChange = { checked ->
+                    hasWarranty = checked
+                    if (checked && warrantyDaysText.isBlank()) {
+                        warrantyDaysText = parsedDuration.toString()
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AccentBlue
+                )
+            )
+        }
+
+        if (hasWarranty) {
+            FlowTextField(
+                value = warrantyDaysText,
+                onValueChange = { warrantyDaysText = it },
+                label = "مهلت گارانتی این فروش (روز)",
+                placeholder = parsedDuration.toString(),
+                keyboardType = KeyboardType.Number
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -415,6 +532,19 @@ fun AddOrEditCustomSaleDialog(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("انقضا:", fontSize = 11.sp, color = TextSecondary)
                 Text(JalaliCalendar.epochDayToJalali(endEpochPreview).formatReadable(), fontSize = 11.sp, color = AccentCyan)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("گارانتی فاکتور:", fontSize = 11.sp, color = TextSecondary)
+                Text(
+                    text = if (hasWarranty) {
+                        "${JalaliCalendar.toPersianDigits(parsedWarrantyDays.toString())} روزه (تا ${JalaliCalendar.epochDayToJalali(warrantyEndPreview).formatNumeric()})"
+                    } else {
+                        "بدون گارانتی"
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hasWarranty) ProfitGreen else DangerRose
+                )
             }
         }
 
@@ -446,7 +576,9 @@ fun AddOrEditCustomSaleDialog(
                         accountIdentifier,
                         customerTelegramId,
                         customerName,
-                        notes
+                        notes,
+                        hasWarranty,
+                        parsedWarrantyDays
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
