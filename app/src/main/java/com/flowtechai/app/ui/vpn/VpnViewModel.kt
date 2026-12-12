@@ -7,6 +7,7 @@ import com.flowtechai.app.data.db.AppDatabase
 import com.flowtechai.app.data.db.VpnPlanEntity
 import com.flowtechai.app.data.db.VpnSaleEntity
 import com.flowtechai.app.domain.InvoicePayload
+import com.flowtechai.app.domain.formatWarrantyNote
 import com.flowtechai.app.util.DateClock
 import com.flowtechai.app.util.JalaliCalendar
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,12 @@ fun VpnSaleEntity.toInvoicePayload(): InvoicePayload {
         startEpochDay = saleEpochDay,
         endEpochDay = endEpochDay,
         durationDays = durationDays,
-        warrantyNote = "پشتیبانی و گارانتی اتصال در طول اعتبار سرویس",
+        warrantyNote = formatWarrantyNote(
+            isWithoutWarranty = isWithoutWarranty,
+            warrantyDays = warrantyDays,
+            durationDays = durationDays,
+            startEpochDay = saleEpochDay
+        ),
         notes = notes
     )
 }
@@ -105,9 +111,13 @@ class VpnViewModel(private val db: AppDatabase) : ViewModel() {
         volumeGb: Int,
         defaultSalePrice: Long,
         defaultProfit: Long,
-        defaultDurationDays: Int
+        defaultDurationDays: Int,
+        hasWarranty: Boolean = true,
+        defaultWarrantyDays: Int = defaultDurationDays
     ) {
         val cleanName = name.trim().ifBlank { "فیلترشکن ${JalaliCalendar.toPersianDigits(volumeGb.toString())} گیگ" }
+        val safeDur = defaultDurationDays.coerceAtLeast(1)
+        val safeWarrantyDays = if (hasWarranty) defaultWarrantyDays.coerceAtLeast(1) else 0
         viewModelScope.launch(Dispatchers.IO) {
             val entity = if (existing == null) {
                 VpnPlanEntity(
@@ -115,8 +125,10 @@ class VpnViewModel(private val db: AppDatabase) : ViewModel() {
                     volumeGb = volumeGb.coerceAtLeast(1),
                     defaultSalePrice = defaultSalePrice.coerceAtLeast(0L),
                     defaultProfit = defaultProfit.coerceAtLeast(0L),
-                    defaultDurationDays = defaultDurationDays.coerceAtLeast(1),
-                    isActive = true
+                    defaultDurationDays = safeDur,
+                    isActive = true,
+                    isWithoutWarranty = !hasWarranty,
+                    defaultWarrantyDays = safeWarrantyDays
                 )
             } else {
                 existing.copy(
@@ -124,7 +136,9 @@ class VpnViewModel(private val db: AppDatabase) : ViewModel() {
                     volumeGb = volumeGb.coerceAtLeast(1),
                     defaultSalePrice = defaultSalePrice.coerceAtLeast(0L),
                     defaultProfit = defaultProfit.coerceAtLeast(0L),
-                    defaultDurationDays = defaultDurationDays.coerceAtLeast(1)
+                    defaultDurationDays = safeDur,
+                    isWithoutWarranty = !hasWarranty,
+                    defaultWarrantyDays = safeWarrantyDays
                 )
             }
             if (existing == null) {
@@ -153,9 +167,12 @@ class VpnViewModel(private val db: AppDatabase) : ViewModel() {
         accountIdentifier: String,
         customerTelegramId: String,
         customerName: String,
-        notes: String
+        notes: String,
+        hasWarranty: Boolean = true,
+        warrantyDays: Int = durationDays
     ) {
         val safeDuration = durationDays.coerceAtLeast(1)
+        val safeWarrantyDays = if (hasWarranty) warrantyDays.coerceAtLeast(1) else 0
         val cleanPlanName = planName.trim().ifBlank {
             "فیلترشکن ${JalaliCalendar.toPersianDigits(volumeGb.toString())} گیگ"
         }
@@ -176,6 +193,8 @@ class VpnViewModel(private val db: AppDatabase) : ViewModel() {
                         customerTelegramId = customerTelegramId.trim(),
                         customerName = customerName.trim(),
                         invoiceCode = invoice,
+                        isWithoutWarranty = !hasWarranty,
+                        warrantyDays = safeWarrantyDays,
                         notes = notes.trim()
                     )
                 )
@@ -192,6 +211,8 @@ class VpnViewModel(private val db: AppDatabase) : ViewModel() {
                         accountIdentifier = accountIdentifier.trim(),
                         customerTelegramId = customerTelegramId.trim(),
                         customerName = customerName.trim(),
+                        isWithoutWarranty = !hasWarranty,
+                        warrantyDays = safeWarrantyDays,
                         notes = notes.trim()
                     )
                 )
