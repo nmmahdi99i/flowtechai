@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +71,7 @@ import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
 import com.flowtechai.app.ui.theme.WarningAmber
 import com.flowtechai.app.util.JalaliCalendar
+import java.util.Locale
 import kotlin.math.roundToLong
 
 @Composable
@@ -111,9 +111,6 @@ private fun FlowDialogContainer(
     }
 }
 
-/**
- * دیالوگ افزودن یا ویرایش اکانت Family Owner
- */
 @Composable
 fun AddOrEditOwnerDialog(
     existing: FamilyOwnerEntity?,
@@ -247,9 +244,6 @@ fun AddOrEditOwnerDialog(
     }
 }
 
-/**
- * دیالوگ افزودن ممبر، ویرایش ممبر یا تمدید سریع (با محاسبه لحظه‌ای درآمد روزشمار و انتخاب تاریخ گذشته)
- */
 @Composable
 fun AddOrEditMemberDialog(
     title: String,
@@ -286,7 +280,13 @@ fun AddOrEditMemberDialog(
     var memberEmail by remember { mutableStateOf(source?.memberEmail ?: "") }
     var telegramId by remember { mutableStateOf(source?.customerTelegramId ?: "") }
     var customerName by remember { mutableStateOf(source?.customerName ?: "") }
-    var priceText by remember { mutableStateOf(if ((source?.salePrice ?: 0L) > 0L) source?.salePrice.toString() else "300000") }
+    var priceText by remember {
+        mutableStateOf(
+            if (existingForEdit != null) existingForEdit.salePrice.toString()
+            else if ((source?.salePrice ?: 0L) > 0L) source?.salePrice.toString()
+            else "290000"
+        )
+    }
     var costText by remember { mutableStateOf(if ((source?.costPrice ?: 0L) > 0L) source?.costPrice.toString() else "") }
     var durationText by remember { mutableStateOf((source?.durationDays ?: 30).toString()) }
     var startEpochDay by remember { mutableLongStateOf(defaultStart) }
@@ -297,6 +297,17 @@ fun AddOrEditMemberDialog(
     val parsedDuration = (JalaliCalendar.toEnglishDigits(durationText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
     val dailyPreview = if (parsedPrice > 0L) (parsedPrice.toDouble() / parsedDuration).roundToLong() else 0L
     val endEpochPreview = startEpochDay + parsedDuration - 1L
+    val elapsedDaysPreview = if (today >= startEpochDay) {
+        (minOf(today, endEpochPreview) - startEpochDay + 1L).coerceAtLeast(0L)
+    } else 0L
+    val accruedToTodayPreview = if (elapsedDaysPreview >= parsedDuration.toLong()) {
+        parsedPrice
+    } else {
+        ((parsedPrice.toDouble() * elapsedDaysPreview) / parsedDuration.toDouble()).roundToLong()
+    }
+    val fillPercentPreview = if (parsedPrice > 0L) {
+        ((accruedToTodayPreview.toDouble() / parsedPrice.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+    } else 0.0
 
     if (showDatePicker) {
         JalaliDatePickerDialog(
@@ -312,10 +323,9 @@ fun AddOrEditMemberDialog(
 
     FlowDialogContainer(
         title = title,
-        subtitle = "درآمد به صورت روزشمار از تاریخ شروع تا پایان اشتراک محاسبه می‌شود.",
+        subtitle = "درآمد به صورت روزشمار از همان تاریخ شروع تا امروز و پایان اشتراک محاسبه می‌شود.",
         onDismiss = onDismiss
     ) {
-        // انتخاب Family Owner
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("انتخاب Family Owner *", fontSize = 12.sp, color = TextSecondary)
             owners.forEach { owner ->
@@ -391,7 +401,7 @@ fun AddOrEditMemberDialog(
                 value = priceText,
                 onValueChange = { priceText = it },
                 label = "قیمت فروش (تومان) *",
-                placeholder = "300000",
+                placeholder = "290000 (یا 0 برای شخصی)",
                 keyboardType = KeyboardType.Number,
                 modifier = Modifier.weight(1.3f)
             )
@@ -419,7 +429,6 @@ fun AddOrEditMemberDialog(
             onClick = { showDatePicker = true }
         )
 
-        // کارت پیش‌نمایش محاسبه آنی درآمد بالقوه و روزانه
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -442,6 +451,22 @@ fun AddOrEditMemberDialog(
             ) {
                 Text("درآمد روزشمار:", fontSize = 12.sp, color = TextSecondary)
                 Text("${JalaliCalendar.formatToman(dailyPreview)} / روز", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ProfitGreen)
+            }
+            if (elapsedDaysPreview > 0L) {
+                val daysFa = JalaliCalendar.toPersianDigits(elapsedDaysPreview.toString())
+                val pctFa = JalaliCalendar.toPersianDigits(String.format(Locale.US, "%.1f", fillPercentPreview))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("محقق‌شده تا امروز ($daysFa روز):", fontSize = 12.sp, color = TextSecondary)
+                    Text(
+                        "${JalaliCalendar.formatToman(accruedToTodayPreview)} ($pctFa٪)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AccentBlue
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -467,7 +492,7 @@ fun AddOrEditMemberDialog(
                 Text("انصراف", color = TextSecondary)
             }
             Button(
-                enabled = selectedOwnerId > 0L && memberEmail.trim().isNotEmpty() && parsedPrice > 0L,
+                enabled = selectedOwnerId > 0L && memberEmail.trim().isNotEmpty(),
                 onClick = {
                     val cost = JalaliCalendar.parseAmountOrZero(costText)
                     onSave(
@@ -491,9 +516,6 @@ fun AddOrEditMemberDialog(
     }
 }
 
-/**
- * دیالوگ عملیات و جزئیات یک Family Member (فاکتور، جایگزینی گارانتی، تمدید، ریفاند، ویرایش، حذف)
- */
 @Composable
 fun MemberActionsDialog(
     item: MemberUiModel,
@@ -509,6 +531,10 @@ fun MemberActionsDialog(
     val m = item.member
     val startJalali = JalaliCalendar.epochDayToJalali(m.startEpochDay).formatReadable()
     val endJalali = JalaliCalendar.epochDayToJalali(m.endEpochDay).formatReadable()
+    val memberFillPercent = if (m.salePrice > 0L) {
+        ((item.accruedSoFar.toDouble() / m.salePrice.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+    } else 0.0
+    val memberFillFa = JalaliCalendar.toPersianDigits(String.format(Locale.US, "%.1f", memberFillPercent))
 
     FlowDialogContainer(
         title = m.memberEmail,
@@ -530,7 +556,7 @@ fun MemberActionsDialog(
             }
             DetailPair("شروع تا انقضا", "$startJalali ← $endJalali", TextPrimary)
             DetailPair("درآمد بالقوه", JalaliCalendar.formatToman(m.salePrice), AccentPurple)
-            DetailPair("محقق‌شده تا امروز", JalaliCalendar.formatToman(item.accruedSoFar), ProfitGreen)
+            DetailPair("محقق‌شده تا امروز", "${JalaliCalendar.formatToman(item.accruedSoFar)} ($memberFillFa٪)", ProfitGreen)
             if (item.replacementCount > 0) {
                 DetailPair(
                     "تعداد جایگزینی گارانتی",
@@ -666,9 +692,6 @@ private fun ActionMenuRow(
     }
 }
 
-/**
- * دیالوگ جایگزینی گارانتی (هم برای جایگزینی تکی و هم انتقال گروهی Bulk Migrate)
- */
 @Composable
 fun WarrantyMigrationDialog(
     title: String,
@@ -691,7 +714,6 @@ fun WarrantyMigrationDialog(
     val otherOwners = remember(availableOwners, currentOwnerId) {
         availableOwners.filter { it.id != currentOwnerId && it.isActive }
     }
-    // mode 0 = انتخاب از فمیلی‌های موجود، mode 1 = ساخت فمیلی جدید درجا
     var mode by remember { mutableIntStateOf(if (otherOwners.isNotEmpty()) 0 else 1) }
     var selectedTargetId by remember { mutableLongStateOf(otherOwners.firstOrNull()?.id ?: 0L) }
     var newOwnerEmail by remember { mutableStateOf("") }
@@ -720,7 +742,6 @@ fun WarrantyMigrationDialog(
         subtitle = subtitle,
         onDismiss = onDismiss
     ) {
-        // سوییچ بین فمیلی موجود و ساخت فمیلی جدید
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -882,9 +903,6 @@ fun WarrantyMigrationDialog(
     }
 }
 
-/**
- * دیالوگ ثبت عودت وجه (Refund) و توقف محاسبه درآمد روزشمار
- */
 @Composable
 fun RefundMemberDialog(
     item: MemberUiModel,
