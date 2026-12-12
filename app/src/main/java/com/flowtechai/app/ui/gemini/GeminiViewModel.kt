@@ -10,6 +10,7 @@ import com.flowtechai.app.data.db.FamilyOwnerEntity
 import com.flowtechai.app.data.db.ReplacementLogEntity
 import com.flowtechai.app.domain.FinanceEngine
 import com.flowtechai.app.domain.InvoicePayload
+import com.flowtechai.app.domain.formatWarrantyNote
 import com.flowtechai.app.util.DateClock
 import com.flowtechai.app.util.JalaliCalendar
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,12 @@ data class MemberUiModel(
             startEpochDay = member.startEpochDay,
             endEpochDay = member.endEpochDay,
             durationDays = member.durationDays,
-            warrantyNote = "گارانتی کامل تعویض فمیلی در طول اشتراک",
+            warrantyNote = formatWarrantyNote(
+                isWithoutWarranty = member.isWithoutWarranty,
+                warrantyDays = member.warrantyDays,
+                durationDays = member.durationDays,
+                startEpochDay = member.startEpochDay
+            ),
             notes = member.notes
         )
     }
@@ -231,11 +237,14 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
         costPrice: Long,
         durationDays: Int,
         startEpochDay: Long,
-        notes: String
+        notes: String,
+        hasWarranty: Boolean = true,
+        warrantyDays: Int = durationDays
     ) {
         val cleanEmail = memberEmail.trim()
         if (cleanEmail.isBlank() || ownerId <= 0L) return
         val safeDuration = durationDays.coerceAtLeast(1)
+        val safeWarrantyDays = if (hasWarranty) warrantyDays.coerceAtLeast(1) else 0
 
         viewModelScope.launch(Dispatchers.IO) {
             if (existing == null) {
@@ -252,6 +261,8 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
                         startEpochDay = startEpochDay,
                         status = AccountStatus.ACTIVE,
                         invoiceCode = invoice,
+                        isWithoutWarranty = !hasWarranty,
+                        warrantyDays = safeWarrantyDays,
                         notes = notes.trim()
                     )
                 )
@@ -266,6 +277,8 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
                         costPrice = costPrice.coerceAtLeast(0L),
                         durationDays = safeDuration,
                         startEpochDay = startEpochDay,
+                        isWithoutWarranty = !hasWarranty,
+                        warrantyDays = safeWarrantyDays,
                         notes = notes.trim()
                     )
                 )
