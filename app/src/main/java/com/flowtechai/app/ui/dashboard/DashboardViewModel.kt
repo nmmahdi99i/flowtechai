@@ -25,10 +25,10 @@ import kotlinx.coroutines.flow.stateIn
 
 data class DashboardUiState(
     val todayEpochDay: Long = JalaliCalendar.todayEpochDay(),
-    val selectedFilter: TimeRangeFilter = TimeRangeFilter.TODAY,
+    val selectedFilter: TimeRangeFilter = TimeRangeFilter.ALL_TIME,
     val selectedLedgerEpochDay: Long = JalaliCalendar.todayEpochDay(),
     val periodSummary: PeriodFinancialSummary = PeriodFinancialSummary(
-        range = TimeRangeFilter.TODAY,
+        range = TimeRangeFilter.ALL_TIME,
         realizedTotal = 0L,
         potentialTotal = 0L,
         remainingUnrealized = 0L,
@@ -43,7 +43,11 @@ data class DashboardUiState(
         vpnSalesCount = 0,
         customRealized = 0L,
         customPotential = 0L,
-        customSalesCount = 0
+        customSalesCount = 0,
+        cumulativeRealizedTotal = 0L,
+        cumulativePotentialTotal = 0L,
+        realizationPercent = 0f,
+        geminiRealizationPercent = 0f
     ),
     val dailyLedger: DailyLedgerSummary = DailyLedgerSummary(
         epochDay = JalaliCalendar.todayEpochDay(),
@@ -78,7 +82,7 @@ private data class DashboardControls(
 
 class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
 
-    private val selectedFilter = MutableStateFlow(TimeRangeFilter.TODAY)
+    private val selectedFilter = MutableStateFlow(TimeRangeFilter.ALL_TIME)
     private val selectedLedgerEpochDay = MutableStateFlow<Long?>(null)
 
     private val familyFlow = combine(
