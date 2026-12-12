@@ -83,7 +83,6 @@ fun ProductsScreen(
     onShowMessage: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    // 0: فروش محصولات | 1: تعریف محصولات | 2: هزینه‌های جانبی
     var subTab by rememberSaveable { mutableIntStateOf(0) }
 
     var showProductDialog by remember { mutableStateOf(false) }
@@ -100,7 +99,6 @@ fun ProductsScreen(
     var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var deletingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
 
-    // دیالوگ تعریف/ویرایش محصول
     if (showProductDialog || editingProduct != null) {
         AddOrEditCustomProductDialog(
             existing = editingProduct,
@@ -108,8 +106,17 @@ fun ProductsScreen(
                 showProductDialog = false
                 editingProduct = null
             },
-            onSave = { name, price, profit, model, dur ->
-                viewModel.saveProduct(editingProduct, name, price, profit, model, dur)
+            onSave = { name, price, profit, model, dur, hasWarranty, defaultWarrantyDays ->
+                viewModel.saveProduct(
+                    existing = editingProduct,
+                    name = name,
+                    defaultSalePrice = price,
+                    defaultProfit = profit,
+                    revenueModel = model,
+                    defaultDurationDays = dur,
+                    hasWarranty = hasWarranty,
+                    defaultWarrantyDays = defaultWarrantyDays
+                )
                 onShowMessage(if (editingProduct == null) "محصول «$name» اضافه شد" else "محصول ویرایش شد")
                 showProductDialog = false
                 editingProduct = null
@@ -117,7 +124,6 @@ fun ProductsScreen(
         )
     }
 
-    // دیالوگ ثبت/ویرایش فروش محصول
     if (showSaleDialog || editingSale != null) {
         AddOrEditCustomSaleDialog(
             products = state.products,
@@ -128,7 +134,7 @@ fun ProductsScreen(
                 preselectedProductForSale = null
                 editingSale = null
             },
-            onSave = { prodId, prodName, model, price, profit, dur, day, accId, tgId, custName, notes ->
+            onSave = { prodId, prodName, model, price, profit, dur, day, accId, tgId, custName, notes, hasWarranty, warrantyDays ->
                 viewModel.saveCustomSale(
                     existing = editingSale?.sale,
                     productId = prodId,
@@ -141,7 +147,9 @@ fun ProductsScreen(
                     accountIdentifier = accId,
                     customerTelegramId = tgId,
                     customerName = custName,
-                    notes = notes
+                    notes = notes,
+                    hasWarranty = hasWarranty,
+                    warrantyDays = warrantyDays
                 )
                 onShowMessage(if (editingSale == null) "فروش «$prodName» ثبت شد" else "فروش ویرایش شد")
                 showSaleDialog = false
@@ -163,7 +171,6 @@ fun ProductsScreen(
         )
     }
 
-    // دیالوگ ثبت/ویرایش هزینه
     if (showExpenseDialog || editingExpense != null) {
         AddOrEditExpenseDialog(
             existing = editingExpense,
@@ -224,7 +231,6 @@ fun ProductsScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // ۱. سربرگ و دکمه هوشمند بر اساس تب فعال
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -284,7 +290,6 @@ fun ProductsScreen(
             }
         }
 
-        // ۲. آمار سریع
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -311,7 +316,6 @@ fun ProductsScreen(
             }
         }
 
-        // ۳. زیرتب‌ها
         item {
             Row(
                 modifier = Modifier
@@ -351,7 +355,6 @@ fun ProductsScreen(
         }
 
         when (subTab) {
-            // تب ۰: فروش محصولات دلخواه
             0 -> {
                 if (state.products.isNotEmpty()) {
                     item {
@@ -449,7 +452,6 @@ fun ProductsScreen(
                 }
             }
 
-            // تب ۱: تعریف محصولات دلخواه
             1 -> {
                 item {
                     Button(
@@ -476,7 +478,7 @@ fun ProductsScreen(
                             ) {
                                 Text("لیست محصولات خالی است", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                                 Text(
-                                    "محصولاتی مثل ChatGPT، تلگرام پرمیوم، اسپاتیفای و... را با قیمت فروش و سود تعریف کنید.",
+                                    "محصولاتی مثل ChatGPT، تلگرام پرمیوم، اسپاتیفای و... را با قیمت فروش، سود و گارانتی تعریف کنید.",
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )
@@ -498,7 +500,6 @@ fun ProductsScreen(
                 }
             }
 
-            // تب ۲: هزینه‌های جانبی
             else -> {
                 item {
                     Button(
@@ -576,6 +577,11 @@ private fun CustomProductDefinitionCard(
     onDelete: () -> Unit
 ) {
     val isDaily = product.revenueModel == RevenueModel.DAILY_ACCRUAL
+    val warrantyLabel = if (product.isWithoutWarranty) {
+        "بدون گارانتی"
+    } else {
+        "گارانتی پیش‌فرض: ${JalaliCalendar.toPersianDigits(product.effectiveDefaultWarrantyDays.toString())} روزه"
+    }
 
     FlowGlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -599,6 +605,11 @@ private fun CustomProductDefinitionCard(
                         text = "فروش: ${JalaliCalendar.formatToman(product.defaultSalePrice)}  •  سود: ${JalaliCalendar.formatToman(product.defaultProfit)}",
                         fontSize = 11.sp,
                         color = ProfitGreen
+                    )
+                    Text(
+                        text = warrantyLabel,
+                        fontSize = 10.sp,
+                        color = if (product.isWithoutWarranty) DangerRose else AccentCyan
                     )
                 }
 
@@ -656,6 +667,11 @@ private fun CustomSaleCard(
     val s = item.sale
     val isDaily = s.revenueModel == RevenueModel.DAILY_ACCRUAL
     val isRefunded = s.status == AccountStatus.REFUNDED
+    val warrantyBadge = if (s.isWithoutWarranty) {
+        "بدون گارانتی"
+    } else {
+        "گارانتی ${JalaliCalendar.toPersianDigits(s.effectiveWarrantyDays.toString())} روزه"
+    }
 
     FlowGlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -714,11 +730,19 @@ private fun CustomSaleCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val dateRange = "${JalaliCalendar.epochDayToJalali(s.saleEpochDay).formatNumeric()} تا ${JalaliCalendar.epochDayToJalali(s.endEpochDay).formatNumeric()}"
-                Text(
-                    text = (if (isDaily) "روزشمار • " else "آنی • ") + dateRange,
-                    fontSize = 10.sp,
-                    color = TextMuted
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = (if (isDaily) "روزشمار • " else "آنی • ") + dateRange,
+                        fontSize = 10.sp,
+                        color = TextMuted
+                    )
+                    Text(
+                        text = warrantyBadge,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (s.isWithoutWarranty) DangerRose else AccentCyan
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(onClick = onIssueInvoice, modifier = Modifier.size(30.dp)) {
