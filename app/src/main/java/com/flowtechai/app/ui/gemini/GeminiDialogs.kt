@@ -261,7 +261,9 @@ fun AddOrEditMemberDialog(
         costPrice: Long,
         durationDays: Int,
         startEpochDay: Long,
-        notes: String
+        notes: String,
+        hasWarranty: Boolean,
+        warrantyDays: Int
     ) -> Unit
 ) {
     val source = existingForEdit ?: prefillForRenew
@@ -290,13 +292,27 @@ fun AddOrEditMemberDialog(
     var costText by remember { mutableStateOf(if ((source?.costPrice ?: 0L) > 0L) source?.costPrice.toString() else "") }
     var durationText by remember { mutableStateOf((source?.durationDays ?: 30).toString()) }
     var startEpochDay by remember { mutableLongStateOf(defaultStart) }
+    var hasWarranty by remember { mutableStateOf(!(source?.isWithoutWarranty ?: false)) }
+    var warrantyDaysText by remember {
+        mutableStateOf(
+            when {
+                source != null && !source.isWithoutWarranty -> source.effectiveWarrantyDays.toString()
+                source != null -> source.durationDays.toString()
+                else -> "30"
+            }
+        )
+    }
     var notes by remember { mutableStateOf(existingForEdit?.notes ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val parsedPrice = JalaliCalendar.parseAmountOrZero(priceText)
     val parsedDuration = (JalaliCalendar.toEnglishDigits(durationText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
+    val parsedWarrantyDays = if (hasWarranty) {
+        (JalaliCalendar.toEnglishDigits(warrantyDaysText).filter { it.isDigit() }.toIntOrNull() ?: parsedDuration).coerceAtLeast(1)
+    } else 0
     val dailyPreview = if (parsedPrice > 0L) (parsedPrice.toDouble() / parsedDuration).roundToLong() else 0L
     val endEpochPreview = startEpochDay + parsedDuration - 1L
+    val warrantyEndPreview = startEpochDay + parsedWarrantyDays.coerceAtLeast(1) - 1L
     val elapsedDaysPreview = if (today >= startEpochDay) {
         (minOf(today, endEpochPreview) - startEpochDay + 1L).coerceAtLeast(0L)
     } else 0L
@@ -429,6 +445,46 @@ fun AddOrEditMemberDialog(
             onClick = { showDatePicker = true }
         )
 
+        // تنظیم گارانتی و مهلت گارانتی
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgDeep.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (hasWarranty) "دارای گارانتی (در فاکتور درج شود)" else "بدون گارانتی",
+                fontSize = 13.sp,
+                color = if (hasWarranty) ProfitGreen else DangerRose
+            )
+            Switch(
+                checked = hasWarranty,
+                onCheckedChange = { checked ->
+                    hasWarranty = checked
+                    if (checked && warrantyDaysText.isBlank()) {
+                        warrantyDaysText = parsedDuration.toString()
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AccentBlue
+                )
+            )
+        }
+
+        if (hasWarranty) {
+            FlowTextField(
+                value = warrantyDaysText,
+                onValueChange = { warrantyDaysText = it },
+                label = "مهلت گارانتی (روز)",
+                placeholder = parsedDuration.toString(),
+                keyboardType = KeyboardType.Number
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -475,6 +531,22 @@ fun AddOrEditMemberDialog(
                 Text("تاریخ انقضا:", fontSize = 12.sp, color = TextSecondary)
                 Text(JalaliCalendar.epochDayToJalali(endEpochPreview).formatReadable(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AccentCyan)
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("گارانتی فاکتور:", fontSize = 12.sp, color = TextSecondary)
+                Text(
+                    text = if (hasWarranty) {
+                        "${JalaliCalendar.toPersianDigits(parsedWarrantyDays.toString())} روزه (تا ${JalaliCalendar.epochDayToJalali(warrantyEndPreview).formatNumeric()})"
+                    } else {
+                        "بدون گارانتی"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hasWarranty) ProfitGreen else DangerRose
+                )
+            }
         }
 
         FlowTextField(
@@ -504,7 +576,9 @@ fun AddOrEditMemberDialog(
                         cost,
                         parsedDuration,
                         startEpochDay,
-                        notes
+                        notes,
+                        hasWarranty,
+                        parsedWarrantyDays
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
@@ -535,6 +609,13 @@ fun MemberActionsDialog(
         ((item.accruedSoFar.toDouble() / m.salePrice.toDouble()) * 100.0).coerceIn(0.0, 100.0)
     } else 0.0
     val memberFillFa = JalaliCalendar.toPersianDigits(String.format(Locale.US, "%.1f", memberFillPercent))
+    val warrantyLabel = if (m.isWithoutWarranty) {
+        "بدون گارانتی"
+    } else {
+        val wDays = m.effectiveWarrantyDays
+        val wEnd = JalaliCalendar.epochDayToJalali(m.startEpochDay + wDays - 1L).formatNumeric()
+        "${JalaliCalendar.toPersianDigits(wDays.toString())} روزه (تا $wEnd)"
+    }
 
     FlowDialogContainer(
         title = m.memberEmail,
@@ -555,6 +636,11 @@ fun MemberActionsDialog(
                 DetailPair("مشتری", cust, TextPrimary)
             }
             DetailPair("شروع تا انقضا", "$startJalali ← $endJalali", TextPrimary)
+            DetailPair(
+                "وضعیت گارانتی",
+                warrantyLabel,
+                if (m.isWithoutWarranty) DangerRose else ProfitGreen
+            )
             DetailPair("درآمد بالقوه", JalaliCalendar.formatToman(m.salePrice), AccentPurple)
             DetailPair("محقق‌شده تا امروز", "${JalaliCalendar.formatToman(item.accruedSoFar)} ($memberFillFa٪)", ProfitGreen)
             if (item.replacementCount > 0) {
