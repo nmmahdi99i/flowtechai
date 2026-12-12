@@ -8,9 +8,9 @@ import com.flowtechai.app.data.db.AppDatabase
 import com.flowtechai.app.data.db.CustomProductEntity
 import com.flowtechai.app.data.db.CustomSaleEntity
 import com.flowtechai.app.data.db.ExpenseEntity
-import com.flowtechai.app.data.db.RevenueModel
 import com.flowtechai.app.domain.FinanceEngine
 import com.flowtechai.app.domain.InvoicePayload
+import com.flowtechai.app.domain.formatWarrantyNote
 import com.flowtechai.app.util.DateClock
 import com.flowtechai.app.util.JalaliCalendar
 import kotlinx.coroutines.Dispatchers
@@ -28,11 +28,12 @@ data class CustomSaleUiModel(
     val remainingDays: Long
 ) {
     fun toInvoicePayload(): InvoicePayload {
-        val modelNote = if (sale.revenueModel == RevenueModel.DAILY_ACCRUAL) {
-            "گارانتی و پشتیبانی کامل در طول دوره اشتراک"
-        } else {
-            "تحویل آنی و پشتیبانی کامل @flowtechai"
-        }
+        val modelNote = formatWarrantyNote(
+            isWithoutWarranty = sale.isWithoutWarranty,
+            warrantyDays = sale.warrantyDays,
+            durationDays = sale.durationDays,
+            startEpochDay = sale.saleEpochDay
+        )
         return InvoicePayload(
             invoiceCode = sale.invoiceCode,
             productTitle = sale.productName,
@@ -129,10 +130,14 @@ class ProductsViewModel(private val db: AppDatabase) : ViewModel() {
         defaultSalePrice: Long,
         defaultProfit: Long,
         revenueModel: String,
-        defaultDurationDays: Int
+        defaultDurationDays: Int,
+        hasWarranty: Boolean = true,
+        defaultWarrantyDays: Int = defaultDurationDays
     ) {
         val cleanName = name.trim()
         if (cleanName.isBlank()) return
+        val safeDur = defaultDurationDays.coerceAtLeast(1)
+        val safeWarrantyDays = if (hasWarranty) defaultWarrantyDays.coerceAtLeast(1) else 0
         viewModelScope.launch(Dispatchers.IO) {
             val entity = if (existing == null) {
                 CustomProductEntity(
@@ -140,8 +145,10 @@ class ProductsViewModel(private val db: AppDatabase) : ViewModel() {
                     defaultSalePrice = defaultSalePrice.coerceAtLeast(0L),
                     defaultProfit = defaultProfit.coerceAtLeast(0L),
                     revenueModel = revenueModel,
-                    defaultDurationDays = defaultDurationDays.coerceAtLeast(1),
-                    isActive = true
+                    defaultDurationDays = safeDur,
+                    isActive = true,
+                    isWithoutWarranty = !hasWarranty,
+                    defaultWarrantyDays = safeWarrantyDays
                 )
             } else {
                 existing.copy(
@@ -149,7 +156,9 @@ class ProductsViewModel(private val db: AppDatabase) : ViewModel() {
                     defaultSalePrice = defaultSalePrice.coerceAtLeast(0L),
                     defaultProfit = defaultProfit.coerceAtLeast(0L),
                     revenueModel = revenueModel,
-                    defaultDurationDays = defaultDurationDays.coerceAtLeast(1)
+                    defaultDurationDays = safeDur,
+                    isWithoutWarranty = !hasWarranty,
+                    defaultWarrantyDays = safeWarrantyDays
                 )
             }
             if (existing == null) {
@@ -178,11 +187,14 @@ class ProductsViewModel(private val db: AppDatabase) : ViewModel() {
         accountIdentifier: String,
         customerTelegramId: String,
         customerName: String,
-        notes: String
+        notes: String,
+        hasWarranty: Boolean = true,
+        warrantyDays: Int = durationDays
     ) {
         val cleanName = productName.trim()
         if (cleanName.isBlank()) return
         val safeDur = durationDays.coerceAtLeast(1)
+        val safeWarrantyDays = if (hasWarranty) warrantyDays.coerceAtLeast(1) else 0
 
         viewModelScope.launch(Dispatchers.IO) {
             if (existing == null) {
@@ -201,6 +213,8 @@ class ProductsViewModel(private val db: AppDatabase) : ViewModel() {
                         customerTelegramId = customerTelegramId.trim(),
                         customerName = customerName.trim(),
                         invoiceCode = invoice,
+                        isWithoutWarranty = !hasWarranty,
+                        warrantyDays = safeWarrantyDays,
                         notes = notes.trim()
                     )
                 )
@@ -217,6 +231,8 @@ class ProductsViewModel(private val db: AppDatabase) : ViewModel() {
                         accountIdentifier = accountIdentifier.trim(),
                         customerTelegramId = customerTelegramId.trim(),
                         customerName = customerName.trim(),
+                        isWithoutWarranty = !hasWarranty,
+                        warrantyDays = safeWarrantyDays,
                         notes = notes.trim()
                     )
                 )
