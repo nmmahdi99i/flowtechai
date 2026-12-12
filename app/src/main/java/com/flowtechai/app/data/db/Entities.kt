@@ -15,9 +15,6 @@ object RevenueModel {
     const val DAILY_ACCRUAL = "DAILY_ACCRUAL"
 }
 
-/**
- * جدول اکانت‌های Family Owner جمنای (دارای ظرفیت ۵ اسلات پیش‌فرض)
- */
 @Entity(tableName = "family_owners")
 data class FamilyOwnerEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -30,9 +27,6 @@ data class FamilyOwnerEntity(
     val notes: String = ""
 )
 
-/**
- * جدول اعضای فمیلی جمنای (درآمد روزشمار/تعهدی + گارانتی و ریفاند)
- */
 @Entity(
     tableName = "family_members",
     indices = [Index(value = ["ownerId"]), Index(value = ["memberEmail"])]
@@ -51,16 +45,17 @@ data class FamilyMemberEntity(
     val stoppedEpochDay: Long? = null,
     val refundAmount: Long = 0L,
     val invoiceCode: String,
+    val isWithoutWarranty: Boolean = false,
+    val warrantyDays: Int = 0,
     val notes: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     val endEpochDay: Long get() = startEpochDay + durationDays.coerceAtLeast(1) - 1
     val dailyRate: Double get() = salePrice.toDouble() / durationDays.coerceAtLeast(1)
+    val effectiveWarrantyDays: Int
+        get() = if (isWithoutWarranty) 0 else if (warrantyDays > 0) warrantyDays else durationDays.coerceAtLeast(1)
 }
 
-/**
- * تاریخچه جایگزینی گارانتی (تکی یا انتقال گروهی) بدون ریست کردن تاریخ شروع مشتری
- */
 @Entity(
     tableName = "replacement_logs",
     indices = [Index(value = ["memberId"])]
@@ -79,9 +74,6 @@ data class ReplacementLogEntity(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
-/**
- * پلن‌های آماده فیلترشکن (۱۵، ۳۰، ۵۰، ۸۰، ۱۰۰ گیگ و پلن‌های دلخواه)
- */
 @Entity(tableName = "vpn_plans")
 data class VpnPlanEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -90,12 +82,14 @@ data class VpnPlanEntity(
     val defaultSalePrice: Long,
     val defaultProfit: Long,
     val defaultDurationDays: Int = 30,
-    val isActive: Boolean = true
-)
+    val isActive: Boolean = true,
+    val isWithoutWarranty: Boolean = false,
+    val defaultWarrantyDays: Int = 0
+) {
+    val effectiveDefaultWarrantyDays: Int
+        get() = if (isWithoutWarranty) 0 else if (defaultWarrantyDays > 0) defaultWarrantyDays else defaultDurationDays.coerceAtLeast(1)
+}
 
-/**
- * ثبت فروش فیلترشکن (محاسبه آنی کل سود در همان روز فروش)
- */
 @Entity(
     tableName = "vpn_sales",
     indices = [Index(value = ["saleEpochDay"])]
@@ -113,15 +107,16 @@ data class VpnSaleEntity(
     val customerTelegramId: String = "",
     val customerName: String = "",
     val invoiceCode: String,
+    val isWithoutWarranty: Boolean = false,
+    val warrantyDays: Int = 0,
     val notes: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     val endEpochDay: Long get() = saleEpochDay + durationDays.coerceAtLeast(1) - 1
+    val effectiveWarrantyDays: Int
+        get() = if (isWithoutWarranty) 0 else if (warrantyDays > 0) warrantyDays else durationDays.coerceAtLeast(1)
 }
 
-/**
- * تعریف محصولات دلخواه (با انتخاب مدل درآمد آنی یا روزشمار)
- */
 @Entity(tableName = "custom_products")
 data class CustomProductEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -130,12 +125,14 @@ data class CustomProductEntity(
     val defaultProfit: Long,
     val revenueModel: String = RevenueModel.INSTANT,
     val defaultDurationDays: Int = 30,
-    val isActive: Boolean = true
-)
+    val isActive: Boolean = true,
+    val isWithoutWarranty: Boolean = false,
+    val defaultWarrantyDays: Int = 0
+) {
+    val effectiveDefaultWarrantyDays: Int
+        get() = if (isWithoutWarranty) 0 else if (defaultWarrantyDays > 0) defaultWarrantyDays else defaultDurationDays.coerceAtLeast(1)
+}
 
-/**
- * ثبت فروش محصولات دلخواه
- */
 @Entity(
     tableName = "custom_sales",
     indices = [Index(value = ["productId"]), Index(value = ["saleEpochDay"])]
@@ -156,15 +153,16 @@ data class CustomSaleEntity(
     val customerTelegramId: String = "",
     val customerName: String = "",
     val invoiceCode: String,
+    val isWithoutWarranty: Boolean = false,
+    val warrantyDays: Int = 0,
     val notes: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     val endEpochDay: Long get() = saleEpochDay + durationDays.coerceAtLeast(1) - 1
+    val effectiveWarrantyDays: Int
+        get() = if (isWithoutWarranty) 0 else if (warrantyDays > 0) warrantyDays else durationDays.coerceAtLeast(1)
 }
 
-/**
- * ثبت هزینه‌های جانبی (سرور، تبلیغات، شماره مجازی و...) برای محاسبه سود خالص واقعی
- */
 @Entity(
     tableName = "expenses",
     indices = [Index(value = ["epochDay"])]
