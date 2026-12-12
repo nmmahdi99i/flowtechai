@@ -69,19 +69,13 @@ data class PeriodFinancialSummary(
     val vpnSalesCount: Int,
     val customRealized: Long,
     val customPotential: Long,
-    val customSalesCount: Int
+    val customSalesCount: Int,
+    val cumulativeRealizedTotal: Long = realizedTotal,
+    val cumulativePotentialTotal: Long = potentialTotal,
+    val realizationPercent: Float = 0f,
+    val geminiRealizationPercent: Float = 0f
 )
 
-/**
- * موتور محاسبات مالی بدون خطای گرد کردن (Drift-Free Accrual Math)
- *
- * اصل کلیدی عودت وجه (Refund Clawback):
- * اگر مشتری ۳۰۰ هزار تومان برای ۳۰ روز پرداخت کرده (روزی ۱۰ هزار)، پس از ۱۰ روز (۱۰۰ هزار محقق‌شده)
- * کنسل کند و ۲۰۰ هزار تومانِ باقی‌مانده عودت داده شود:
- * چون ۲۰۰ هزار تومانِ روزهای آینده هرگز محقق نشده بوده، کسر از درآمد محقق‌شده = ۰ است و ۱۰۰ هزار تومان
- * واقعی در درآمد باقی می‌ماند. ولی اگر کل ۳۰۰ هزار تومان عودت داده شود، ۱۰۰ هزار تومان محقق‌شده قبلی
- * در روز عودت (Clawback) کسر می‌شود تا درآمد محقق‌شده دقیقاً ۰ شود.
- */
 object FinanceEngine {
 
     fun memberEffectiveEndDay(member: FamilyMemberEntity): Long {
@@ -116,9 +110,6 @@ object FinanceEngine {
         return (accruedEnd - accruedBeforeStart).coerceAtLeast(0L)
     }
 
-    /**
-     * سهم واقعی کسر از درآمد محقق‌شده هنگام عودت وجه (جلوگیری از کسر مضاعف روزهای آینده)
-     */
     fun memberRefundClawback(member: FamilyMemberEntity): Long {
         if (member.refundAmount <= 0L) return 0L
         val stopDay = member.stoppedEpochDay ?: member.startEpochDay
@@ -188,6 +179,13 @@ object FinanceEngine {
         }
     }
 
+    private fun computePercent(realized: Long, potential: Long): Float {
+        if (potential <= 0L) return 0f
+        return ((realized.toDouble() / potential.toDouble()) * 100.0)
+            .coerceIn(0.0, 100.0)
+            .toFloat()
+    }
+
     fun computePeriodSummary(
         filter: TimeRangeFilter,
         todayEpochDay: Long,
@@ -200,18 +198,23 @@ object FinanceEngine {
     ): PeriodFinancialSummary {
         val (rangeStart, rangeEnd) = resolveRangeBounds(filter, todayEpochDay)
 
-        // ۱. درآمد جمنای فمیلی
+        // ۱. درآمد جمنای فمیلی (بازه انتخابی + تجمعی از روز شروع تا امروز)
         var geminiRealized = 0L
         var geminiPotential = 0L
+        var cumulativeGeminiRealized = 0L
+        var cumulativeGeminiPotential = 0L
         var geminiRemainingUnrealized = 0L
         var geminiDailyRunRateToday = 0L
         var activeGeminiCount = 0
         var expiringSoonCount = 0
         var geminiClawbackInRange = 0L
+        var cumulativeGeminiClawback = 0L
         var memberCostsInRange = 0L
 
         for (m in members) {
             geminiRealized += memberEarningInRange(m, rangeStart, rangeEnd)
+            val accruedToToday = memberAccruedUpTo(m, todayEpochDay)
+            cumulativeGeminiRealized += accruedToToday
 
             val effEnd = memberEffectiveEndDay(m)
             val isActiveToday = m.status == AccountStatus.ACTIVE && todayEpochDay in m.startEpochDay..m.endEpochDay
@@ -225,6 +228,8 @@ object FinanceEngine {
             }
 
             val netContractValue = (m.salePrice - m.refundAmount).coerceAtLeast(0L)
+            cumulativeGeminiPotential += netContractValue
+
             val overlapsRange = (filter == TimeRangeFilter.ALL_TIME) ||
                 (m.startEpochDay <= rangeEnd && effEnd >= rangeStart)
             if (overlapsRange) {
@@ -232,13 +237,15 @@ object FinanceEngine {
             }
 
             if (m.status == AccountStatus.ACTIVE && m.endEpochDay > todayEpochDay) {
-                val realizedSoFar = memberAccruedUpTo(m, todayEpochDay)
-                geminiRemainingUnrealized += (m.salePrice - realizedSoFar).coerceAtLeast(0L)
+                geminiRemainingUnrealized += (m.salePrice - accruedToToday).coerceAtLeast(0L)
             }
 
             val clawback = memberRefundClawback(m)
             if (clawback > 0L) {
                 val refundDay = m.stoppedEpochDay ?: m.startEpochDay
+                if (refundDay <= todayEpochDay) {
+                    cumulativeGeminiClawback += clawback
+                }
                 if (refundDay in rangeStart..rangeEnd) {
                     geminiClawbackInRange += clawback
                 }
@@ -249,11 +256,16 @@ object FinanceEngine {
             }
         }
         val netGeminiRealized = (geminiRealized - geminiClawbackInRange).coerceAtLeast(0L)
+        val netCumulativeGeminiRealized = (cumulativeGeminiRealized - cumulativeGeminiClawback).coerceAtLeast(0L)
 
         // ۲. درآمد فیلترشکن (سود آنی)
         var vpnRealized = 0L
+        var cumulativeVpnRealized = 0L
         var vpnCount = 0
         for (sale in vpnSales) {
+            if (sale.saleEpochDay <= todayEpochDay) {
+                cumulativeVpnRealized += sale.profit
+            }
             if (sale.saleEpochDay in rangeStart..rangeEnd) {
                 vpnRealized += sale.profit
                 vpnCount++
@@ -263,12 +275,17 @@ object FinanceEngine {
         // ۳. درآمد محصولات اضافه‌شده
         var customRealized = 0L
         var customPotential = 0L
+        var cumulativeCustomRealized = 0L
+        var cumulativeCustomPotential = 0L
         var customRemainingUnrealized = 0L
         var customCount = 0
         var customClawbackInRange = 0L
+        var cumulativeCustomClawback = 0L
 
         for (sale in customSales) {
             customRealized += customSaleEarningInRange(sale, rangeStart, rangeEnd)
+            val accruedToToday = customSaleAccruedUpTo(sale, todayEpochDay)
+            cumulativeCustomRealized += accruedToToday
 
             if (sale.saleEpochDay in rangeStart..rangeEnd || filter == TimeRangeFilter.ALL_TIME) {
                 customCount++
@@ -276,6 +293,8 @@ object FinanceEngine {
 
             val effEnd = customSaleEffectiveEndDay(sale)
             val netValue = (sale.profit - sale.refundAmount).coerceAtLeast(0L)
+            cumulativeCustomPotential += netValue
+
             val overlaps = (filter == TimeRangeFilter.ALL_TIME) ||
                 (sale.revenueModel == RevenueModel.INSTANT && sale.saleEpochDay in rangeStart..rangeEnd) ||
                 (sale.revenueModel == RevenueModel.DAILY_ACCRUAL && sale.saleEpochDay <= rangeEnd && effEnd >= rangeStart)
@@ -288,19 +307,22 @@ object FinanceEngine {
                 sale.status == AccountStatus.ACTIVE &&
                 sale.endEpochDay > todayEpochDay
             ) {
-                val realizedSoFar = customSaleAccruedUpTo(sale, todayEpochDay)
-                customRemainingUnrealized += (sale.profit - realizedSoFar).coerceAtLeast(0L)
+                customRemainingUnrealized += (sale.profit - accruedToToday).coerceAtLeast(0L)
             }
 
             val clawback = customSaleRefundClawback(sale)
             if (clawback > 0L) {
                 val refundDay = sale.stoppedEpochDay ?: sale.saleEpochDay
+                if (refundDay <= todayEpochDay) {
+                    cumulativeCustomClawback += clawback
+                }
                 if (refundDay in rangeStart..rangeEnd) {
                     customClawbackInRange += clawback
                 }
             }
         }
         val netCustomRealized = (customRealized - customClawbackInRange).coerceAtLeast(0L)
+        val netCumulativeCustomRealized = (cumulativeCustomRealized - cumulativeCustomClawback).coerceAtLeast(0L)
 
         // ۴. هزینه‌ها
         val generalExpenses = expenses
@@ -319,6 +341,12 @@ object FinanceEngine {
         val remainingUnrealized = geminiRemainingUnrealized + customRemainingUnrealized
         val netProfit = realizedTotal - totalCostsAndExpenses
 
+        val cumulativeRealizedTotal = netCumulativeGeminiRealized + cumulativeVpnRealized + netCumulativeCustomRealized
+        val cumulativePotentialTotal = cumulativeGeminiPotential + cumulativeVpnRealized + cumulativeCustomPotential
+
+        val realizationPercent = computePercent(cumulativeRealizedTotal, cumulativePotentialTotal)
+        val geminiRealizationPercent = computePercent(netCumulativeGeminiRealized, cumulativeGeminiPotential)
+
         return PeriodFinancialSummary(
             range = filter,
             realizedTotal = realizedTotal,
@@ -335,7 +363,11 @@ object FinanceEngine {
             vpnSalesCount = vpnCount,
             customRealized = netCustomRealized,
             customPotential = customPotential,
-            customSalesCount = customCount
+            customSalesCount = customCount,
+            cumulativeRealizedTotal = cumulativeRealizedTotal,
+            cumulativePotentialTotal = cumulativePotentialTotal,
+            realizationPercent = realizationPercent,
+            geminiRealizationPercent = geminiRealizationPercent
         )
     }
 
