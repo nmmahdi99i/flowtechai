@@ -34,10 +34,12 @@ import com.flowtechai.app.ui.theme.AccentBlue
 import com.flowtechai.app.ui.theme.AccentIndigo
 import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgCard
+import com.flowtechai.app.ui.theme.FlowDivider
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
+import com.flowtechai.app.ui.theme.WarningAmber
 import com.flowtechai.app.util.JalaliCalendar
 
 /**
@@ -52,6 +54,10 @@ fun DailyTrendLineChart(
 
     val maxValue = (points.maxOfOrNull { it.totalIncome } ?: 0L).coerceAtLeast(1L)
     val hasData = points.any { it.totalIncome > 0L }
+    val gridColor = FlowDivider
+    val accentBlue = AccentBlue
+    val accentIndigo = AccentIndigo
+    val accentPurple = AccentPurple
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -90,7 +96,7 @@ fun DailyTrendLineChart(
             for (i in 0..gridSteps) {
                 val y = padTop + (usableH * i / gridSteps)
                 drawLine(
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = gridColor,
                     start = Offset(0f, y),
                     end = Offset(w, y),
                     strokeWidth = 1.dp.toPx()
@@ -128,8 +134,8 @@ fun DailyTrendLineChart(
                 path = fillPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        AccentBlue.copy(alpha = 0.35f),
-                        AccentPurple.copy(alpha = 0.12f),
+                        accentBlue.copy(alpha = 0.35f),
+                        accentPurple.copy(alpha = 0.12f),
                         Color.Transparent
                     ),
                     startY = padTop,
@@ -141,7 +147,7 @@ fun DailyTrendLineChart(
             drawPath(
                 path = linePath,
                 brush = Brush.horizontalGradient(
-                    colors = listOf(AccentPurple, AccentIndigo, AccentBlue)
+                    colors = listOf(accentPurple, accentIndigo, accentBlue)
                 ),
                 style = Stroke(
                     width = 2.8.dp.toPx(),
@@ -155,13 +161,13 @@ fun DailyTrendLineChart(
                 val isLast = index == coords.lastIndex
                 if (isLast || points[index].totalIncome > 0L) {
                     drawCircle(
-                        color = if (isLast) AccentBlue else AccentPurple,
+                        color = if (isLast) accentBlue else accentPurple,
                         radius = if (isLast) 4.5.dp.toPx() else 2.5.dp.toPx(),
                         center = pt
                     )
                     if (isLast) {
                         drawCircle(
-                            color = AccentBlue.copy(alpha = 0.28f),
+                            color = accentBlue.copy(alpha = 0.28f),
                             radius = 9.dp.toPx(),
                             center = pt
                         )
@@ -199,13 +205,18 @@ fun CategoryDonutChart(
     geminiAmount: Long,
     vpnAmount: Long,
     customAmount: Long,
+    quickProfitAmount: Long = 0L,
     modifier: Modifier = Modifier
 ) {
-    val slices = listOf(
-        DonutSlice("جمنای فمیلی", geminiAmount.coerceAtLeast(0L), AccentBlue),
-        DonutSlice("فیلترشکن", vpnAmount.coerceAtLeast(0L), AccentPurple),
-        DonutSlice("سایر محصولات", customAmount.coerceAtLeast(0L), ProfitGreen)
-    )
+    val trackColor = BgCard
+    val slices = buildList {
+        add(DonutSlice("جمنای فمیلی", geminiAmount.coerceAtLeast(0L), AccentBlue))
+        add(DonutSlice("فیلترشکن", vpnAmount.coerceAtLeast(0L), AccentPurple))
+        add(DonutSlice("سایر محصولات", customAmount.coerceAtLeast(0L), ProfitGreen))
+        if (quickProfitAmount > 0L) {
+            add(DonutSlice("سود سریع", quickProfitAmount.coerceAtLeast(0L), WarningAmber))
+        }
+    }
     val total = slices.sumOf { it.amount }
 
     Column(
@@ -234,7 +245,7 @@ fun CategoryDonutChart(
 
                     // حلقه پس‌زمینه
                     drawArc(
-                        color = BgCard,
+                        color = trackColor,
                         startAngle = 0f,
                         sweepAngle = 360f,
                         useCenter = false,

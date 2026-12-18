@@ -50,6 +50,7 @@ import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -256,7 +257,7 @@ fun AddOrEditCustomProductDialog(
                     } else 0
                     onSave(name, parsedPrice, parsedProfit, revenueModel, dur, hasWarranty, warDays)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = BgDeep),
+                colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(if (existing == null) "ذخیره محصول" else "به‌روزرسانی", fontWeight = FontWeight.Bold)
@@ -382,7 +383,7 @@ fun AddOrEditCustomSaleDialog(
                                 text = prod.name,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSel) BgDeep else TextPrimary
+                                color = if (isSel) OnAccent else TextPrimary
                             )
                         }
                     }
@@ -581,7 +582,7 @@ fun AddOrEditCustomSaleDialog(
                         parsedWarrantyDays
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(if (existingSale == null) "ثبت فروش" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)
@@ -642,7 +643,7 @@ fun RefundCustomSaleDialog(
             TextButton(onClick = onDismiss) { Text("انصراف", color = TextSecondary) }
             Button(
                 onClick = { onConfirm(JalaliCalendar.parseAmountOrZero(refundText), stoppedDay, note) },
-                colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = BgDeep),
+                colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("ثبت عودت", fontWeight = FontWeight.Bold)

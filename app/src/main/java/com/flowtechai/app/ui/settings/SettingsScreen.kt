@@ -24,7 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
@@ -33,6 +35,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,6 +72,7 @@ import com.flowtechai.app.ui.theme.FlowAccentBrush
 import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
@@ -78,6 +83,8 @@ import com.flowtechai.app.util.JalaliCalendar
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    isDarkMode: Boolean,
+    onToggleTheme: () -> Unit,
     onIssueInvoice: (InvoicePayload) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -195,6 +202,54 @@ fun SettingsScreen(
             }
         }
 
+        // ۱.۵ کارت تغییر تم ظاهری (دارک / لایت)
+        item {
+            FlowGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 20.dp,
+                contentPadding = 16.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = null,
+                            tint = AccentBlue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "حالت ظاهری (دارک / لایت)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (isDarkMode) "تم تاریک فعال است" else "تم روشن (لایت مود) فعال است",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = !isDarkMode,
+                        onCheckedChange = { onToggleTheme() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = AccentBlue
+                        )
+                    )
+                }
+            }
+        }
+
         // ۲. کارت بکاپ و ریستور کامل JSON
         item {
             FlowGlassCard(
@@ -245,7 +300,7 @@ fun SettingsScreen(
                         enabled = !state.isBusy,
                         onClick = { exportLauncher.launch(BackupManager.suggestedBackupFileName()) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(vertical = 11.dp)
                     ) {
@@ -515,7 +570,7 @@ private fun ManualInvoiceDialog(
                             )
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("تولید فاکتور", fontWeight = FontWeight.Bold)

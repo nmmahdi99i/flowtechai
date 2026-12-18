@@ -55,6 +55,7 @@ import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -167,7 +168,7 @@ fun InvoicePreviewDialog(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentBlue,
-                    contentColor = BgDeep
+                    contentColor = OnAccent
                 ),
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)
@@ -212,7 +213,7 @@ fun InvoicePreviewDialog(
                 Button(
                     onClick = {
                         InvoiceImageGenerator.copyInvoiceTextToClipboard(context, payload)
-                        onShowMessage("متن فاکتور با آیدی @flowtechai کپی شد")
+                        onShowMessage("متن فاکتور با آیدی @flowtechai و @flowtechaibot کپی شد")
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(

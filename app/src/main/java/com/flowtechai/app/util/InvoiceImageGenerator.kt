@@ -36,6 +36,7 @@ object InvoiceImageGenerator {
 
     private const val WIDTH = 1080
     private const val CHANNEL_HANDLE = "@flowtechai"
+    private const val BOT_HANDLE = "@flowtechaibot"
 
     fun renderInvoiceBitmap(payload: InvoicePayload): Bitmap {
         val hasNotes = payload.notes.isNotBlank()
@@ -508,7 +509,8 @@ object InvoiceImageGenerator {
             appendLine("💳 مبلغ: ${JalaliCalendar.formatToman(payload.salePrice)}")
             appendLine("🔢 شماره فاکتور: ${payload.invoiceCode}")
             appendLine("━━━━━━━━━━━━━━━")
-            append("کانال رسمی ما: $CHANNEL_HANDLE")
+            appendLine("کانال رسمی ما: $CHANNEL_HANDLE")
+            append("🤖 ربات: $BOT_HANDLE")
         }
     }
 

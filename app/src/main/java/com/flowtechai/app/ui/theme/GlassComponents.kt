@@ -8,24 +8,33 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-val FlowBackgroundBrush = Brush.verticalGradient(
-    colors = listOf(
-        Color(0xFF070B19),
-        Color(0xFF0E1330),
-        Color(0xFF090D1F)
-    )
-)
+val FlowBackgroundBrush: Brush
+    @Composable
+    @ReadOnlyComposable
+    get() {
+        val c = LocalFlowColors.current
+        return Brush.verticalGradient(
+            colors = listOf(c.bgGradientTop, c.bgGradientMid, c.bgGradientBottom)
+        )
+    }
 
-val FlowAccentBrush = Brush.horizontalGradient(
-    colors = listOf(AccentBlue, AccentIndigo, AccentPurple)
-)
+val FlowAccentBrush: Brush
+    @Composable
+    @ReadOnlyComposable
+    get() {
+        val c = LocalFlowColors.current
+        return Brush.horizontalGradient(
+            colors = listOf(c.accentBlue, c.accentIndigo, c.accentPurple)
+        )
+    }
 
 @Composable
 fun FlowGlassCard(
@@ -35,31 +44,34 @@ fun FlowGlassCard(
     contentPadding: Dp = 16.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val c = LocalFlowColors.current
     val shape = RoundedCornerShape(cornerRadius)
     val bgBrush = if (highlight) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color(0xCC1E2654),
-                Color(0xCC261B4D)
-            )
+        Brush.linearGradient(colors = listOf(c.cardHighlightStart, c.cardHighlightEnd))
+    } else {
+        Brush.linearGradient(colors = listOf(c.cardBgStart, c.cardBgEnd))
+    }
+
+    val shadowModifier = if (!c.isDark) {
+        Modifier.shadow(
+            elevation = if (highlight) 4.dp else 2.dp,
+            shape = shape,
+            ambientColor = c.shadowColor,
+            spotColor = c.shadowColor
         )
     } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color(0xB8141D3B),
-                Color(0xB8111630)
-            )
-        )
+        Modifier
     }
 
     Box(
         modifier = modifier
+            .then(shadowModifier)
             .clip(shape)
             .background(bgBrush)
             .border(
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (highlight) GlassBorderBright else GlassBorder
+                    color = if (highlight) c.glassBorderBright else c.glassBorder
                 ),
                 shape = shape
             )

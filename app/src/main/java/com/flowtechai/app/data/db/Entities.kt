@@ -176,3 +176,14 @@ data class ExpenseEntity(
     val notes: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "quick_profits",
+    indices = [Index(value = ["epochDay"])]
+)
+data class QuickProfitEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val amount: Long,
+    val epochDay: Long,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)

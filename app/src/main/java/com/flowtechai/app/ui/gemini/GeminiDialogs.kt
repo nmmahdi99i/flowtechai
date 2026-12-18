@@ -63,8 +63,10 @@ import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.DangerRose
+import com.flowtechai.app.ui.theme.FlowDivider
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
@@ -581,7 +583,7 @@ fun AddOrEditMemberDialog(
                         parsedWarrantyDays
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("ذخیره اکانت", fontWeight = FontWeight.Bold)
@@ -655,7 +657,7 @@ fun MemberActionsDialog(
             }
         }
 
-        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        HorizontalDivider(color = FlowDivider)
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionMenuRow(
@@ -1050,7 +1052,7 @@ fun RefundMemberDialog(
                 onClick = {
                     onConfirm(JalaliCalendar.parseAmountOrZero(refundText), stoppedEpochDay, note)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = BgDeep),
+                colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("ثبت عودت وجه", fontWeight = FontWeight.Bold)

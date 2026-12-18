@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Dashboard
@@ -27,6 +29,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +58,10 @@ import com.flowtechai.app.ui.theme.AccentBlue
 import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.FlowBackgroundBrush
+import com.flowtechai.app.ui.theme.FlowDivider
 import com.flowtechai.app.ui.theme.FlowtechaiTheme
 import com.flowtechai.app.ui.theme.TextSecondary
+import com.flowtechai.app.ui.theme.ThemePreferences
 import com.flowtechai.app.ui.vpn.VpnScreen
 import com.flowtechai.app.ui.vpn.VpnViewModel
 import com.flowtechai.app.util.DateClock
@@ -70,16 +75,58 @@ private data class NavTab(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialDark = ThemePreferences.isDarkMode(this)
+        window.decorView.setBackgroundColor(
+            if (initialDark) AndroidColor.parseColor("#070B19") else AndroidColor.parseColor("#F8FAFC")
+        )
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            statusBarStyle = if (initialDark) {
+                SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            },
+            navigationBarStyle = if (initialDark) {
+                SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            }
         )
 
         val db = (application as FlowtechApp).database
 
         setContent {
-            FlowtechaiTheme {
-                FlowtechMainShell(db = db)
+            var isDarkMode by remember { mutableStateOf(initialDark) }
+
+            SideEffect {
+                window.decorView.setBackgroundColor(
+                    if (isDarkMode) AndroidColor.parseColor("#070B19") else AndroidColor.parseColor("#F8FAFC")
+                )
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDarkMode) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDarkMode) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                )
+            }
+
+            val toggleTheme: () -> Unit = {
+                val next = !isDarkMode
+                isDarkMode = next
+                ThemePreferences.setDarkMode(this@MainActivity, next)
+            }
+
+            FlowtechaiTheme(darkTheme = isDarkMode) {
+                FlowtechMainShell(
+                    db = db,
+                    isDarkMode = isDarkMode,
+                    onToggleTheme = toggleTheme
+                )
             }
         }
     }
@@ -92,7 +139,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FlowtechMainShell(db: AppDatabase) {
+private fun FlowtechMainShell(
+    db: AppDatabase,
+    isDarkMode: Boolean,
+    onToggleTheme: () -> Unit
+) {
     val tabs = listOf(
         NavTab("داشبورد", Icons.Rounded.Dashboard),
         NavTab("جمنای", Icons.Rounded.AutoAwesome),
@@ -144,24 +195,27 @@ private fun FlowtechMainShell(db: AppDatabase) {
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            NavigationBar(
-                containerColor = BgSurface.copy(alpha = 0.96f),
-                tonalElevation = 0.dp
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        icon = { Icon(tab.icon, contentDescription = tab.title) },
-                        label = { Text(tab.title, fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AccentBlue,
-                            selectedTextColor = AccentBlue,
-                            indicatorColor = AccentPurple.copy(alpha = 0.22f),
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary
+            Column {
+                HorizontalDivider(color = FlowDivider)
+                NavigationBar(
+                    containerColor = BgSurface.copy(alpha = 0.96f),
+                    tonalElevation = 0.dp
+                ) {
+                    tabs.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(tab.icon, contentDescription = tab.title) },
+                            label = { Text(tab.title, fontSize = 11.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AccentBlue,
+                                selectedTextColor = AccentBlue,
+                                indicatorColor = AccentPurple.copy(alpha = if (isDarkMode) 0.22f else 0.14f),
+                                unselectedIconColor = TextSecondary,
+                                unselectedTextColor = TextSecondary
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -180,6 +234,9 @@ private fun FlowtechMainShell(db: AppDatabase) {
                 when (tabIndex) {
                     0 -> DashboardScreen(
                         viewModel = dashboardViewModel,
+                        isDarkMode = isDarkMode,
+                        onToggleTheme = onToggleTheme,
+                        onShowMessage = showMessage,
                         onNavigateToGemini = { selectedTab = 1 },
                         onNavigateToVpn = { selectedTab = 2 },
                         onNavigateToProducts = { selectedTab = 3 }
@@ -205,6 +262,8 @@ private fun FlowtechMainShell(db: AppDatabase) {
 
                     else -> SettingsScreen(
                         viewModel = settingsViewModel,
+                        isDarkMode = isDarkMode,
+                        onToggleTheme = onToggleTheme,
                         onIssueInvoice = handleInvoiceRequest,
                         onShowMessage = showMessage
                     )

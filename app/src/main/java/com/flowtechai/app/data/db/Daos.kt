@@ -28,7 +28,7 @@ interface FamilyDao {
     @Delete
     suspend fun deleteOwner(owner: FamilyOwnerEntity)
 
-    @Query("SELECT * FROM family_members ORDER BY startEpochDay DESC, id DESC")
+    @Query("SELECT * FROM family_members ORDER BY startEpochDay DESC, createdAtMillis DESC, id DESC")
     fun observeAllMembers(): Flow<List<FamilyMemberEntity>>
 
     @Query("SELECT * FROM family_members")
@@ -94,7 +94,7 @@ interface VpnDao {
     @Delete
     suspend fun deletePlan(plan: VpnPlanEntity)
 
-    @Query("SELECT * FROM vpn_sales ORDER BY saleEpochDay DESC, id DESC")
+    @Query("SELECT * FROM vpn_sales ORDER BY saleEpochDay DESC, createdAtMillis DESC, id DESC")
     fun observeAllSales(): Flow<List<VpnSaleEntity>>
 
     @Query("SELECT * FROM vpn_sales")
@@ -142,7 +142,7 @@ interface CustomProductDao {
     @Delete
     suspend fun deleteProduct(product: CustomProductEntity)
 
-    @Query("SELECT * FROM custom_sales ORDER BY saleEpochDay DESC, id DESC")
+    @Query("SELECT * FROM custom_sales ORDER BY saleEpochDay DESC, createdAtMillis DESC, id DESC")
     fun observeAllSales(): Flow<List<CustomSaleEntity>>
 
     @Query("SELECT * FROM custom_sales")
@@ -169,7 +169,7 @@ interface CustomProductDao {
 
 @Dao
 interface ExpenseDao {
-    @Query("SELECT * FROM expenses ORDER BY epochDay DESC, id DESC")
+    @Query("SELECT * FROM expenses ORDER BY epochDay DESC, createdAtMillis DESC, id DESC")
     fun observeAllExpenses(): Flow<List<ExpenseEntity>>
 
     @Query("SELECT * FROM expenses")
@@ -189,4 +189,25 @@ interface ExpenseDao {
 
     @Query("DELETE FROM expenses")
     suspend fun clearExpenses()
+}
+
+@Dao
+interface QuickProfitDao {
+    @Query("SELECT * FROM quick_profits ORDER BY epochDay DESC, createdAtMillis DESC, id DESC")
+    fun observeAllQuickProfits(): Flow<List<QuickProfitEntity>>
+
+    @Query("SELECT * FROM quick_profits")
+    suspend fun getAllQuickProfitsOnce(): List<QuickProfitEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuickProfit(entry: QuickProfitEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuickProfits(entries: List<QuickProfitEntity>)
+
+    @Delete
+    suspend fun deleteQuickProfit(entry: QuickProfitEntity)
+
+    @Query("DELETE FROM quick_profits")
+    suspend fun clearQuickProfits()
 }

@@ -5,6 +5,7 @@ import com.flowtechai.app.data.db.CustomSaleEntity
 import com.flowtechai.app.data.db.ExpenseEntity
 import com.flowtechai.app.data.db.FamilyMemberEntity
 import com.flowtechai.app.data.db.FamilyOwnerEntity
+import com.flowtechai.app.data.db.QuickProfitEntity
 import com.flowtechai.app.data.db.ReplacementLogEntity
 import com.flowtechai.app.data.db.RevenueModel
 import com.flowtechai.app.data.db.VpnSaleEntity
@@ -22,6 +23,7 @@ enum class LedgerItemCategory {
     GEMINI,
     VPN,
     CUSTOM,
+    QUICK_PROFIT,
     EXPENSE,
     REFUND
 }
@@ -40,6 +42,7 @@ data class DailyLedgerSummary(
     val geminiIncome: Long,
     val vpnIncome: Long,
     val customIncome: Long,
+    val quickProfitIncome: Long = 0L,
     val totalIncome: Long,
     val totalExpensesAndRefunds: Long,
     val netDayIncome: Long,
@@ -70,6 +73,8 @@ data class PeriodFinancialSummary(
     val customRealized: Long,
     val customPotential: Long,
     val customSalesCount: Int,
+    val quickProfitTotal: Long = 0L,
+    val quickProfitCount: Int = 0,
     val cumulativeRealizedTotal: Long = realizedTotal,
     val cumulativePotentialTotal: Long = potentialTotal,
     val realizationPercent: Float = 0f,
@@ -194,7 +199,8 @@ object FinanceEngine {
         replacementLogs: List<ReplacementLogEntity>,
         vpnSales: List<VpnSaleEntity>,
         customSales: List<CustomSaleEntity>,
-        expenses: List<ExpenseEntity>
+        expenses: List<ExpenseEntity>,
+        quickProfits: List<QuickProfitEntity> = emptyList()
     ): PeriodFinancialSummary {
         val (rangeStart, rangeEnd) = resolveRangeBounds(filter, todayEpochDay)
 
@@ -324,7 +330,21 @@ object FinanceEngine {
         val netCustomRealized = (customRealized - customClawbackInRange).coerceAtLeast(0L)
         val netCumulativeCustomRealized = (cumulativeCustomRealized - cumulativeCustomClawback).coerceAtLeast(0L)
 
-        // ۴. هزینه‌ها
+        // ۴. سود سریع دستی (Quick Profits)
+        var quickProfitInRange = 0L
+        var quickProfitCountInRange = 0
+        var cumulativeQuickProfit = 0L
+        for (qp in quickProfits) {
+            if (qp.epochDay <= todayEpochDay) {
+                cumulativeQuickProfit += qp.amount
+            }
+            if (qp.epochDay in rangeStart..rangeEnd) {
+                quickProfitInRange += qp.amount
+                quickProfitCountInRange++
+            }
+        }
+
+        // ۵. هزینه‌ها
         val generalExpenses = expenses
             .filter { it.epochDay in rangeStart..rangeEnd }
             .sumOf { it.amount }
@@ -336,13 +356,13 @@ object FinanceEngine {
             .sumOf { it.replacementCost }
 
         val totalCostsAndExpenses = generalExpenses + ownerCosts + replacementCosts + memberCostsInRange
-        val realizedTotal = netGeminiRealized + vpnRealized + netCustomRealized
-        val potentialTotal = geminiPotential + vpnRealized + customPotential
+        val realizedTotal = netGeminiRealized + vpnRealized + netCustomRealized + quickProfitInRange
+        val potentialTotal = geminiPotential + vpnRealized + customPotential + quickProfitInRange
         val remainingUnrealized = geminiRemainingUnrealized + customRemainingUnrealized
         val netProfit = realizedTotal - totalCostsAndExpenses
 
-        val cumulativeRealizedTotal = netCumulativeGeminiRealized + cumulativeVpnRealized + netCumulativeCustomRealized
-        val cumulativePotentialTotal = cumulativeGeminiPotential + cumulativeVpnRealized + cumulativeCustomPotential
+        val cumulativeRealizedTotal = netCumulativeGeminiRealized + cumulativeVpnRealized + netCumulativeCustomRealized + cumulativeQuickProfit
+        val cumulativePotentialTotal = cumulativeGeminiPotential + cumulativeVpnRealized + cumulativeCustomPotential + cumulativeQuickProfit
 
         val realizationPercent = computePercent(cumulativeRealizedTotal, cumulativePotentialTotal)
         val geminiRealizationPercent = computePercent(netCumulativeGeminiRealized, cumulativeGeminiPotential)
@@ -364,6 +384,8 @@ object FinanceEngine {
             customRealized = netCustomRealized,
             customPotential = customPotential,
             customSalesCount = customCount,
+            quickProfitTotal = quickProfitInRange,
+            quickProfitCount = quickProfitCountInRange,
             cumulativeRealizedTotal = cumulativeRealizedTotal,
             cumulativePotentialTotal = cumulativePotentialTotal,
             realizationPercent = realizationPercent,
@@ -378,12 +400,14 @@ object FinanceEngine {
         replacementLogs: List<ReplacementLogEntity>,
         vpnSales: List<VpnSaleEntity>,
         customSales: List<CustomSaleEntity>,
-        expenses: List<ExpenseEntity>
+        expenses: List<ExpenseEntity>,
+        quickProfits: List<QuickProfitEntity> = emptyList()
     ): DailyLedgerSummary {
         val entries = mutableListOf<DailyLedgerEntry>()
         var geminiSum = 0L
         var vpnSum = 0L
         var customSum = 0L
+        var quickProfitSum = 0L
         var expenseAndRefundSum = 0L
 
         for (m in members) {
@@ -535,7 +559,23 @@ object FinanceEngine {
             }
         }
 
-        val totalIncome = geminiSum + vpnSum + customSum
+        for (qp in quickProfits) {
+            if (qp.epochDay == targetEpochDay) {
+                quickProfitSum += qp.amount
+                entries.add(
+                    DailyLedgerEntry(
+                        id = "qp_${qp.id}",
+                        title = "سود سریع (دستی)",
+                        subtitle = "ثبت‌شده با دکمه افزودن سود",
+                        amount = qp.amount,
+                        category = LedgerItemCategory.QUICK_PROFIT,
+                        isPositive = true
+                    )
+                )
+            }
+        }
+
+        val totalIncome = geminiSum + vpnSum + customSum + quickProfitSum
         val netDay = totalIncome - expenseAndRefundSum
 
         return DailyLedgerSummary(
@@ -543,6 +583,7 @@ object FinanceEngine {
             geminiIncome = geminiSum,
             vpnIncome = vpnSum,
             customIncome = customSum,
+            quickProfitIncome = quickProfitSum,
             totalIncome = totalIncome,
             totalExpensesAndRefunds = expenseAndRefundSum,
             netDayIncome = netDay,
@@ -558,7 +599,8 @@ object FinanceEngine {
         replacementLogs: List<ReplacementLogEntity>,
         vpnSales: List<VpnSaleEntity>,
         customSales: List<CustomSaleEntity>,
-        expenses: List<ExpenseEntity>
+        expenses: List<ExpenseEntity>,
+        quickProfits: List<QuickProfitEntity> = emptyList()
     ): List<DailyTrendPoint> {
         val safeDays = daysCount.coerceAtLeast(2)
         val startDay = endEpochDay - (safeDays - 1)
@@ -571,7 +613,8 @@ object FinanceEngine {
                 replacementLogs = replacementLogs,
                 vpnSales = vpnSales,
                 customSales = customSales,
-                expenses = expenses
+                expenses = expenses,
+                quickProfits = quickProfits
             )
             val jalali = JalaliCalendar.epochDayToJalali(day)
             DailyTrendPoint(

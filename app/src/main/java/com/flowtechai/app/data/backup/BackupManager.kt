@@ -11,6 +11,7 @@ import com.flowtechai.app.data.db.CustomSaleEntity
 import com.flowtechai.app.data.db.ExpenseEntity
 import com.flowtechai.app.data.db.FamilyMemberEntity
 import com.flowtechai.app.data.db.FamilyOwnerEntity
+import com.flowtechai.app.data.db.QuickProfitEntity
 import com.flowtechai.app.data.db.ReplacementLogEntity
 import com.flowtechai.app.data.db.VpnPlanEntity
 import com.flowtechai.app.data.db.VpnSaleEntity
@@ -30,7 +31,8 @@ data class FlowtechBackupPayload(
     val vpnSales: List<VpnSaleEntity>? = emptyList(),
     val customProducts: List<CustomProductEntity>? = emptyList(),
     val customSales: List<CustomSaleEntity>? = emptyList(),
-    val expenses: List<ExpenseEntity>? = emptyList()
+    val expenses: List<ExpenseEntity>? = emptyList(),
+    val quickProfits: List<QuickProfitEntity>? = emptyList()
 )
 
 data class RestoreSummary(
@@ -39,6 +41,7 @@ data class RestoreSummary(
     val vpnSalesCount: Int,
     val customSalesCount: Int,
     val expensesCount: Int,
+    val quickProfitsCount: Int = 0,
     val exportedDate: String
 )
 
@@ -69,7 +72,8 @@ object BackupManager {
             vpnSales = db.vpnDao().getAllSalesOnce(),
             customProducts = db.customProductDao().getAllProductsOnce(),
             customSales = db.customProductDao().getAllSalesOnce(),
-            expenses = db.expenseDao().getAllExpensesOnce()
+            expenses = db.expenseDao().getAllExpensesOnce(),
+            quickProfits = db.quickProfitDao().getAllQuickProfitsOnce()
         )
         return gson.toJson(payload)
     }
@@ -149,6 +153,7 @@ object BackupManager {
             val customProducts = payload.customProducts.orEmpty()
             val customSales = payload.customSales.orEmpty()
             val expenses = payload.expenses.orEmpty()
+            val quickProfits = payload.quickProfits.orEmpty()
 
             db.withTransaction {
                 db.familyDao().clearReplacementLogs()
@@ -159,6 +164,7 @@ object BackupManager {
                 db.customProductDao().clearSales()
                 db.customProductDao().clearProducts()
                 db.expenseDao().clearExpenses()
+                db.quickProfitDao().clearQuickProfits()
 
                 if (owners.isNotEmpty()) db.familyDao().insertOwners(owners)
                 if (members.isNotEmpty()) db.familyDao().insertMembers(members)
@@ -168,6 +174,7 @@ object BackupManager {
                 if (customProducts.isNotEmpty()) db.customProductDao().insertProducts(customProducts)
                 if (customSales.isNotEmpty()) db.customProductDao().insertSales(customSales)
                 if (expenses.isNotEmpty()) db.expenseDao().insertExpenses(expenses)
+                if (quickProfits.isNotEmpty()) db.quickProfitDao().insertQuickProfits(quickProfits)
             }
 
             RestoreSummary(
@@ -176,6 +183,7 @@ object BackupManager {
                 vpnSalesCount = vpnSales.size,
                 customSalesCount = customSales.size,
                 expensesCount = expenses.size,
+                quickProfitsCount = quickProfits.size,
                 exportedDate = payload.exportedJalaliDate
             )
         }
@@ -193,6 +201,7 @@ object BackupManager {
             db.customProductDao().clearSales()
             db.customProductDao().clearProducts()
             db.expenseDao().clearExpenses()
+            db.quickProfitDao().clearQuickProfits()
         }
     }
 }

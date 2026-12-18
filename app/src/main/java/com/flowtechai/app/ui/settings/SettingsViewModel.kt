@@ -24,11 +24,12 @@ data class SettingsUiState(
     val customProductsCount: Int = 0,
     val customSalesCount: Int = 0,
     val expensesCount: Int = 0,
+    val quickProfitsCount: Int = 0,
     val isBusy: Boolean = false
 )
 
 private data class FamilyCounts(val owners: Int, val members: Int)
-private data class OtherCounts(val vpnSales: Int, val customProducts: Int, val customSales: Int, val expenses: Int)
+private data class OtherCounts(val vpnSales: Int, val customProducts: Int, val customSales: Int, val expenses: Int, val quickProfits: Int)
 
 class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
 
@@ -45,9 +46,10 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
         db.vpnDao().observeAllSales(),
         db.customProductDao().observeAllProducts(),
         db.customProductDao().observeAllSales(),
-        db.expenseDao().observeAllExpenses()
-    ) { vpnSales, products, customSales, expenses ->
-        OtherCounts(vpnSales.size, products.size, customSales.size, expenses.size)
+        db.expenseDao().observeAllExpenses(),
+        db.quickProfitDao().observeAllQuickProfits()
+    ) { vpnSales, products, customSales, expenses, quickProfits ->
+        OtherCounts(vpnSales.size, products.size, customSales.size, expenses.size, quickProfits.size)
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -62,6 +64,7 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
             customProductsCount = other.customProducts,
             customSalesCount = other.customSales,
             expensesCount = other.expenses,
+            quickProfitsCount = other.quickProfits,
             isBusy = busy
         )
     }.stateIn(
@@ -101,7 +104,7 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
             }
             busyFlow.value = false
             res.onSuccess { s ->
-                val totalRecords = s.ownersCount + s.membersCount + s.vpnSalesCount + s.customSalesCount + s.expensesCount
+                val totalRecords = s.ownersCount + s.membersCount + s.vpnSalesCount + s.customSalesCount + s.expensesCount + s.quickProfitsCount
                 val faCount = JalaliCalendar.toPersianDigits(totalRecords.toString())
                 onResult("بازیابی کامل انجام شد! ($faCount رکورد از بکاپ ${s.exportedDate})")
             }.onFailure {

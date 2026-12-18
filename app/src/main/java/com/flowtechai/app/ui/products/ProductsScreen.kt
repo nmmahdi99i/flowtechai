@@ -69,6 +69,7 @@ import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.FlowAccentBrush
 import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.GlassBorder
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
@@ -264,7 +265,7 @@ fun ProductsScreen(
 
                     1 -> Button(
                         onClick = { showProductDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = BgDeep),
+                        colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = OnAccent),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -278,7 +279,7 @@ fun ProductsScreen(
                             preselectedProductForSale = state.products.firstOrNull()
                             showSaleDialog = true
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -457,7 +458,7 @@ fun ProductsScreen(
                     Button(
                         onClick = { showProductDialog = true },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = BgDeep),
+                        colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = OnAccent),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))

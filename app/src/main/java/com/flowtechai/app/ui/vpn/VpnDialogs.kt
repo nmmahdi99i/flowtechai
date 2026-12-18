@@ -48,6 +48,7 @@ import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -574,7 +575,7 @@ fun AddOrEditVpnSaleDialog(
                         parsedWarrantyDays
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(if (existingSale == null) "ثبت فروش" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)

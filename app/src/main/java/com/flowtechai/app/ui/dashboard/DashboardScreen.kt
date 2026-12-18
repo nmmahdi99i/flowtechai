@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,23 +19,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,24 +61,34 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.flowtechai.app.data.db.QuickProfitEntity
 import com.flowtechai.app.domain.DailyLedgerEntry
+import com.flowtechai.app.domain.DailyLedgerSummary
 import com.flowtechai.app.domain.LedgerItemCategory
 import com.flowtechai.app.domain.PeriodFinancialSummary
 import com.flowtechai.app.domain.TimeRangeFilter
 import com.flowtechai.app.ui.components.CategoryDonutChart
+import com.flowtechai.app.ui.components.ConfirmDeleteDialog
 import com.flowtechai.app.ui.components.DailyTrendLineChart
 import com.flowtechai.app.ui.components.JalaliDatePickerDialog
 import com.flowtechai.app.ui.theme.AccentBlue
 import com.flowtechai.app.ui.theme.AccentCyan
 import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgDeep
+import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.FlowAccentBrush
+import com.flowtechai.app.ui.theme.FlowDivider
 import com.flowtechai.app.ui.theme.FlowGlassCard
+import com.flowtechai.app.ui.theme.FlowTrack
 import com.flowtechai.app.ui.theme.GlassBorder
+import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
@@ -76,12 +100,17 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
+    isDarkMode: Boolean,
+    onToggleTheme: () -> Unit,
+    onShowMessage: (String) -> Unit,
     onNavigateToGemini: () -> Unit,
     onNavigateToVpn: () -> Unit,
     onNavigateToProducts: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
     var showDatePicker by remember { mutableStateOf(false) }
+    var showQuickProfitDialog by remember { mutableStateOf(false) }
+    var deletingQuickProfit by remember { mutableStateOf<QuickProfitEntity?>(null) }
 
     val todayJalali = JalaliCalendar.epochDayToJalali(state.todayEpochDay)
     val todayWeekday = JalaliCalendar.weekdayName(state.todayEpochDay)
@@ -99,12 +128,36 @@ fun DashboardScreen(
         )
     }
 
+    if (showQuickProfitDialog) {
+        AddQuickProfitDialog(
+            onDismiss = { showQuickProfitDialog = false },
+            onConfirm = { amount ->
+                viewModel.addQuickProfit(amount)
+                showQuickProfitDialog = false
+                onShowMessage("سود ${JalaliCalendar.formatToman(amount, showPlus = true)} به درآمد کل اضافه شد")
+            }
+        )
+    }
+
+    deletingQuickProfit?.let { target ->
+        ConfirmDeleteDialog(
+            title = "حذف سود سریع",
+            message = "آیا از حذف مبلغ ${JalaliCalendar.formatToman(target.amount)} از درآمد کل مطمئن هستید؟",
+            onDismiss = { deletingQuickProfit = null },
+            onConfirm = {
+                viewModel.deleteQuickProfit(target)
+                deletingQuickProfit = null
+                onShowMessage("سود سریع حذف شد و درآمد کل به‌روزرسانی گردید")
+            }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // ۱. هدر برند Flowtechai و تاریخ شمسی امروز
+        // ۱. هدر برند Flowtechai و تاریخ شمسی امروز + دکمه تغییر تم دارک/لایت
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -123,18 +176,40 @@ fun DashboardScreen(
                         color = AccentBlue
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(FlowAccentBrush)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "@flowtechai",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BgSurface.copy(alpha = 0.85f))
+                            .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                            .clickable(onClick = onToggleTheme),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (isDarkMode) "تغییر به لایت مود" else "تغییر به دارک مود",
+                            tint = if (isDarkMode) WarningAmber else AccentPurple,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(FlowAccentBrush)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "@flowtechai",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -245,10 +320,60 @@ fun DashboardScreen(
                         onClick = onNavigateToProducts
                     )
                 }
+
+                if (summary.quickProfitTotal > 0L || summary.quickProfitCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(WarningAmber.copy(alpha = 0.12f))
+                            .border(1.dp, WarningAmber.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .clickable { viewModel.selectOrderCategory(OrderCategory.QUICK_PROFIT) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TrendingUp,
+                                contentDescription = null,
+                                tint = WarningAmber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "سود سریع دستی (${JalaliCalendar.toPersianDigits(summary.quickProfitCount.toString())} مورد)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                        }
+                        Text(
+                            text = JalaliCalendar.formatToman(summary.quickProfitTotal, showPlus = true),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = WarningAmber
+                        )
+                    }
+                }
             }
         }
 
-        // ۶. دفتر روزانه شمسی (Daily Ledger) با قابلیت انتخاب روزهای گذشته
+        // ۶. بخش سفارش‌ها (مرتب‌سازی نزولی بر اساس تاریخ + صفحه‌بندی + دکمه افزودن سود)
+        item {
+            OrdersSectionCard(
+                state = state,
+                onAddQuickProfitClick = { showQuickProfitDialog = true },
+                onSearchChange = { viewModel.updateOrderSearchQuery(it) },
+                onCategorySelect = { viewModel.selectOrderCategory(it) },
+                onPageChange = { viewModel.setOrdersPage(it) },
+                onDeleteQuickProfit = { deletingQuickProfit = it }
+            )
+        }
+
+        // ۷. دفتر روزانه شمسی (Daily Ledger) با قابلیت انتخاب روزهای گذشته
         item {
             DailyLedgerCard(
                 ledger = state.dailyLedger,
@@ -260,20 +385,21 @@ fun DashboardScreen(
             )
         }
 
-        // ۷. نمودار خطی روند ۱۴ روز اخیر
+        // ۸. نمودار خطی روند ۱۴ روز اخیر
         item {
             FlowGlassCard(modifier = Modifier.fillMaxWidth()) {
                 DailyTrendLineChart(points = state.trendPoints)
             }
         }
 
-        // ۸. نمودار دایره‌ای سهم محصولات
+        // ۹. نمودار دایره‌ای سهم محصولات
         item {
             FlowGlassCard(modifier = Modifier.fillMaxWidth()) {
                 CategoryDonutChart(
                     geminiAmount = summary.geminiRealized,
                     vpnAmount = summary.vpnRealized,
-                    customAmount = summary.customRealized
+                    customAmount = summary.customRealized,
+                    quickProfitAmount = summary.quickProfitTotal
                 )
             }
         }
@@ -365,14 +491,13 @@ private fun HeroSummaryCard(summary: PeriodFinancialSummary) {
                 }
             }
 
-            // نوار گرافیکی درصد پر شدن درآمد (رسیدن درآمد اصلی به بالقوه)
             RevenueFillProgressBar(
                 percent = summary.realizationPercent,
                 realizedTotal = summary.cumulativeRealizedTotal,
                 potentialTotal = summary.cumulativePotentialTotal
             )
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = FlowDivider)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -451,7 +576,7 @@ private fun RevenueFillProgressBar(
                 .fillMaxWidth()
                 .height(9.dp)
                 .clip(RoundedCornerShape(99.dp))
-                .background(Color.White.copy(alpha = 0.08f))
+                .background(FlowTrack)
         ) {
             if (animatedFraction > 0f) {
                 Box(
@@ -633,7 +758,7 @@ private fun ProductRevenueCard(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(99.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(FlowTrack)
                     ) {
                         if (animatedFraction > 0f) {
                             Box(
@@ -713,9 +838,548 @@ private fun CompactProductCard(
     }
 }
 
+/**
+ * بخش سفارش‌های داشبورد:
+ * - مرتب‌سازی نزولی بر اساس تاریخ (و زمان ثبت/ID)
+ * - جستجو و فیلتر دسته‌بندی
+ * - صفحه‌بندی (۱۰ سفارش در هر صفحه)
+ * - دکمه سریع «افزودن سود» + حذف سودهای سریع اشتباهی
+ */
+@Composable
+private fun OrdersSectionCard(
+    state: DashboardUiState,
+    onAddQuickProfitClick: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onCategorySelect: (OrderCategory) -> Unit,
+    onPageChange: (Int) -> Unit,
+    onDeleteQuickProfit: (QuickProfitEntity) -> Unit
+) {
+    FlowGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        contentPadding = 16.dp
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // سربرگ بخش سفارش‌ها + دکمه افزودن سود
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = AccentPurple,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "سفارش‌ها",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AccentBlue.copy(alpha = 0.15f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = JalaliCalendar.toPersianDigits(state.totalFilteredOrders.toString()),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AccentBlue
+                            )
+                        }
+                    }
+                    Text(
+                        text = "مرتب‌شده از جدیدترین به قدیمی‌ترین",
+                        fontSize = 10.sp,
+                        color = TextMuted
+                    )
+                }
+
+                Button(
+                    onClick = onAddQuickProfitClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ProfitGreen,
+                        contentColor = OnAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "افزودن سود",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // نوار جستجو در سفارش‌ها
+            OutlinedTextField(
+                value = state.orderSearchQuery,
+                onValueChange = onSearchChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
+                    Text(
+                        "جستجو در سفارش‌ها (محصول، ایمیل، آیدی، کد فاکتور)...",
+                        fontSize = 11.sp,
+                        color = TextMuted
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(19.dp))
+                },
+                trailingIcon = if (state.orderSearchQuery.isNotBlank()) {
+                    {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "پاک کردن", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AccentBlue,
+                    unfocusedBorderColor = GlassBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    cursorColor = AccentBlue,
+                    focusedContainerColor = BgDeep.copy(alpha = 0.72f),
+                    unfocusedContainerColor = BgDeep.copy(alpha = 0.55f)
+                )
+            )
+
+            // چیپ‌های فیلتر دسته‌بندی
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OrderCategory.entries.forEach { cat ->
+                    val isSelected = state.selectedOrderCategory == cat
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .then(
+                                if (isSelected) Modifier.background(FlowAccentBrush)
+                                else Modifier
+                                    .background(BgDeep.copy(alpha = 0.6f))
+                                    .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
+                            )
+                            .clickable { onCategorySelect(cat) }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = cat.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) Color.White else TextSecondary
+                        )
+                    }
+                }
+            }
+
+            // لیست سفارش‌های صفحه فعلی
+            if (state.paginatedOrders.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgDeep.copy(alpha = 0.45f))
+                        .padding(vertical = 20.dp, horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "هیچ سفارشی با این فیلتر یافت نشد.",
+                        fontSize = 12.sp,
+                        color = TextMuted
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.paginatedOrders.forEach { order ->
+                        OrderRowItem(
+                            order = order,
+                            onDeleteQuickProfit = {
+                                order.quickProfitEntity?.let(onDeleteQuickProfit)
+                            }
+                        )
+                    }
+                }
+
+                // صفحه‌بندی (قبلی / شماره صفحات / بعدی + نمایش بازه و تعداد کل)
+                OrdersPaginationBar(
+                    currentPage = state.currentPage,
+                    totalPages = state.totalPages,
+                    totalItems = state.totalFilteredOrders,
+                    pageSize = state.pageSize,
+                    onPageSelected = onPageChange
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderRowItem(
+    order: DashboardOrderItem,
+    onDeleteQuickProfit: () -> Unit
+) {
+    val badgeColor = when (order.category) {
+        OrderCategory.GEMINI -> AccentBlue
+        OrderCategory.VPN -> AccentPurple
+        OrderCategory.CUSTOM -> ProfitGreen
+        OrderCategory.QUICK_PROFIT -> WarningAmber
+        OrderCategory.ALL -> TextSecondary
+    }
+    val jalaliNumeric = JalaliCalendar.epochDayToJalali(order.epochDay).formatNumeric()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(BgDeep.copy(alpha = 0.55f))
+            .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(if (order.isRefunded) DangerRose else badgeColor)
+        )
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = order.title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(badgeColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = order.category.label,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor
+                    )
+                }
+            }
+            Text(
+                text = "$jalaliNumeric • ${order.subtitle}",
+                fontSize = 10.sp,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = JalaliCalendar.formatToman(order.amount, showPlus = order.category != OrderCategory.GEMINI),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = when {
+                    order.isRefunded -> DangerRose
+                    order.category == OrderCategory.QUICK_PROFIT -> WarningAmber
+                    else -> ProfitGreen
+                }
+            )
+        }
+
+        if (order.quickProfitEntity != null) {
+            IconButton(
+                onClick = onDeleteQuickProfit,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "حذف سود سریع",
+                    tint = DangerRose.copy(alpha = 0.88f),
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrdersPaginationBar(
+    currentPage: Int,
+    totalPages: Int,
+    totalItems: Int,
+    pageSize: Int,
+    onPageSelected: (Int) -> Unit
+) {
+    val startIndex = if (totalItems == 0) 0 else ((currentPage - 1) * pageSize) + 1
+    val endIndex = (currentPage * pageSize).coerceAtMost(totalItems)
+    val startFa = JalaliCalendar.toPersianDigits(startIndex.toString())
+    val endFa = JalaliCalendar.toPersianDigits(endIndex.toString())
+    val totalFa = JalaliCalendar.toPersianDigits(totalItems.toString())
+
+    val visiblePages = remember(currentPage, totalPages) {
+        buildPaginationWindow(currentPage, totalPages)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        HorizontalDivider(color = FlowDivider)
+
+        Text(
+            text = "نمایش $startFa تا $endFa از $totalFa سفارش (صفحه ${JalaliCalendar.toPersianDigits(currentPage.toString())} از ${JalaliCalendar.toPersianDigits(totalPages.toString())})",
+            fontSize = 11.sp,
+            color = TextSecondary
+        )
+
+        if (totalPages > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // دکمه قبلی
+                val hasPrev = currentPage > 1
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (hasPrev) AccentBlue.copy(alpha = 0.14f) else BgDeep.copy(alpha = 0.4f))
+                        .border(1.dp, if (hasPrev) AccentBlue.copy(alpha = 0.35f) else GlassBorder, RoundedCornerShape(10.dp))
+                        .clickable(enabled = hasPrev) { onPageSelected(currentPage - 1) }
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "صفحه قبلی",
+                        tint = if (hasPrev) AccentBlue else TextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "قبلی",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hasPrev) AccentBlue else TextMuted
+                    )
+                }
+
+                // شماره صفحات
+                visiblePages.forEach { pageItem ->
+                    if (pageItem == -1) {
+                        Text(
+                            text = "…",
+                            fontSize = 12.sp,
+                            color = TextMuted,
+                            modifier = Modifier.padding(horizontal = 3.dp)
+                        )
+                    } else {
+                        val isCurrent = pageItem == currentPage
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .then(
+                                    if (isCurrent) Modifier.background(FlowAccentBrush)
+                                    else Modifier
+                                        .background(BgDeep.copy(alpha = 0.6f))
+                                        .border(1.dp, GlassBorder, RoundedCornerShape(9.dp))
+                                )
+                                .clickable(enabled = !isCurrent) { onPageSelected(pageItem) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = JalaliCalendar.toPersianDigits(pageItem.toString()),
+                                fontSize = 12.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isCurrent) Color.White else TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                // دکمه بعدی
+                val hasNext = currentPage < totalPages
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (hasNext) AccentBlue.copy(alpha = 0.14f) else BgDeep.copy(alpha = 0.4f))
+                        .border(1.dp, if (hasNext) AccentBlue.copy(alpha = 0.35f) else GlassBorder, RoundedCornerShape(10.dp))
+                        .clickable(enabled = hasNext) { onPageSelected(currentPage + 1) }
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "بعدی",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hasNext) AccentBlue else TextMuted
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = "صفحه بعدی",
+                        tint = if (hasNext) AccentBlue else TextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * بازگرداندن لیست شماره صفحات به صورت فشرده (مثلاً 1, -1, 4, 5, 6, -1, 12 که -1 نشان‌دهنده سه نقطه است)
+ */
+private fun buildPaginationWindow(currentPage: Int, totalPages: Int): List<Int> {
+    if (totalPages <= 5) {
+        return (1..totalPages).toList()
+    }
+    val pages = mutableListOf<Int>()
+    pages.add(1)
+    val windowStart = (currentPage - 1).coerceAtLeast(2)
+    val windowEnd = (currentPage + 1).coerceAtMost(totalPages - 1)
+    if (windowStart > 2) pages.add(-1)
+    for (p in windowStart..windowEnd) {
+        pages.add(p)
+    }
+    if (windowEnd < totalPages - 1) pages.add(-1)
+    pages.add(totalPages)
+    return pages
+}
+
+/**
+ * دیالوگ سریع و سبک «افزودن سود»: فقط مبلغ سود وارد می‌شود
+ */
+@Composable
+private fun AddQuickProfitDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    val parsedAmount = JalaliCalendar.parseAmountOrZero(amountText)
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(BgSurface)
+                .border(1.dp, GlassBorderBright, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "افزودن سود سریع",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "فقط عدد سود (تومان) را وارد کنید؛ بلافاصله به درآمد کل اضافه می‌شود.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+            }
+
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { raw ->
+                    // پذیرش ارقام فارسی و انگلیسی و جداکننده‌های کاما
+                    amountText = raw.filter { ch ->
+                        ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩' || ch == ',' || ch == '،' || ch == ' '
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("عدد سود (تومان)", fontSize = 12.sp) },
+                placeholder = { Text("مثلاً 150,000 یا ۱۵۰۰۰۰", fontSize = 12.sp, color = TextMuted) },
+                supportingText = if (parsedAmount > 0L) {
+                    {
+                        Text(
+                            text = "مبلغ ثبت‌شده: ${JalaliCalendar.formatToman(parsedAmount, showPlus = true)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ProfitGreen
+                        )
+                    }
+                } else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ProfitGreen,
+                    unfocusedBorderColor = GlassBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedLabelColor = ProfitGreen,
+                    unfocusedLabelColor = TextSecondary,
+                    cursorColor = ProfitGreen,
+                    focusedContainerColor = BgDeep.copy(alpha = 0.65f),
+                    unfocusedContainerColor = BgDeep.copy(alpha = 0.45f)
+                )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("انصراف", color = TextSecondary)
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Button(
+                    enabled = parsedAmount > 0L,
+                    onClick = { onConfirm(parsedAmount) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ProfitGreen,
+                        contentColor = OnAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ثبت سود", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DailyLedgerCard(
-    ledger: com.flowtechai.app.domain.DailyLedgerSummary,
+    ledger: DailyLedgerSummary,
     todayEpochDay: Long,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
@@ -901,6 +1565,7 @@ private fun LedgerRowItem(entry: DailyLedgerEntry) {
         LedgerItemCategory.GEMINI -> AccentBlue
         LedgerItemCategory.VPN -> AccentPurple
         LedgerItemCategory.CUSTOM -> ProfitGreen
+        LedgerItemCategory.QUICK_PROFIT -> WarningAmber
         LedgerItemCategory.EXPENSE -> DangerRose
         LedgerItemCategory.REFUND -> WarningAmber
     }

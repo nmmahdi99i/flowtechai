@@ -16,9 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VpnSaleEntity::class,
         CustomProductEntity::class,
         CustomSaleEntity::class,
-        ExpenseEntity::class
+        ExpenseEntity::class,
+        QuickProfitEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,6 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun vpnDao(): VpnDao
     abstract fun customProductDao(): CustomProductDao
     abstract fun expenseDao(): ExpenseDao
+    abstract fun quickProfitDao(): QuickProfitDao
 
     companion object {
         @Volatile
@@ -46,6 +48,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `quick_profits` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `amount` INTEGER NOT NULL,
+                        `epochDay` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_quick_profits_epochDay` ON `quick_profits` (`epochDay`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -53,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "flowtechai_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -65,6 +65,7 @@ import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.FlowAccentBrush
 import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.GlassBorder
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
@@ -204,7 +205,7 @@ fun VpnScreen(
                         preselectedPlanForSale = state.plans.firstOrNull()
                         showSaleDialog = true
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = BgDeep),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
                 ) {

@@ -1,5 +1,11 @@
 package com.flowtechai.app.ui.gemini
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +30,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -51,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,8 +77,10 @@ import com.flowtechai.app.ui.theme.BgCard
 import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.FlowAccentBrush
+import com.flowtechai.app.ui.theme.FlowDivider
 import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.GlassBorder
+import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.ProfitGreen
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
@@ -344,7 +355,7 @@ fun GeminiScreen(
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = AccentBlue,
-                                contentColor = BgDeep
+                                contentColor = OnAccent
                             ),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
@@ -605,7 +616,29 @@ private fun OwnerSlotCard(
     onIssueInvoice: (MemberUiModel) -> Unit
 ) {
     val owner = ownerSlot.owner
+    var isExpanded by rememberSaveable(owner.id) { mutableStateOf(false) }
     var showArchived by remember { mutableStateOf(false) }
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        label = "ownerChevronRotation"
+    )
+
+    val usedFa = JalaliCalendar.toPersianDigits(ownerSlot.usedSlots.toString())
+    val maxFa = JalaliCalendar.toPersianDigits(owner.maxSlots.toString())
+    val freeFa = JalaliCalendar.toPersianDigits(ownerSlot.freeSlots.toString())
+    val totalMembersCount = ownerSlot.activeMembers.size + ownerSlot.inactiveOrExpiredMembers.size
+
+    val capacityColor = when {
+        !owner.isActive -> DangerRose
+        ownerSlot.isFull -> WarningAmber
+        else -> ProfitGreen
+    }
+    val capacityLabel = when {
+        !owner.isActive -> "غیرفعال"
+        ownerSlot.freeSlots > 0 -> "$freeFa جا خالی"
+        else -> "تکمیل"
+    }
 
     FlowGlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -614,12 +647,16 @@ private fun OwnerSlotCard(
         contentPadding = 15.dp
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // ردیف اصلی کارت Owner: ایمیل، بج ظرفیت (پر/کل)، دکمه‌های ویرایش/حذف و آیکون کشویی
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { isExpanded = !isExpanded },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -648,145 +685,210 @@ private fun OwnerSlotCard(
                         Text(
                             text = subParts.joinToString(" • "),
                             fontSize = 11.sp,
-                            color = if (owner.isActive) TextSecondary else DangerRose
+                            color = if (owner.isActive) TextSecondary else DangerRose,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Row {
-                    IconButton(onClick = onEditOwner, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "ویرایش", tint = TextSecondary, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = onDeleteOwner, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = DangerRose.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
+                Spacer(modifier = Modifier.width(6.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // باکس مشخص ظرفیت فمیلی (filled / max)
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(capacityColor.copy(alpha = 0.14f))
+                        .border(1.dp, capacityColor.copy(alpha = 0.42f), RoundedCornerShape(11.dp))
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val usedFa = JalaliCalendar.toPersianDigits(ownerSlot.usedSlots.toString())
-                    val maxFa = JalaliCalendar.toPersianDigits(owner.maxSlots.toString())
-                    val freeFa = JalaliCalendar.toPersianDigits(ownerSlot.freeSlots.toString())
                     Text(
-                        text = "$usedFa از $maxFa اسلات پر",
+                        text = "$usedFa / $maxFa",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (ownerSlot.isFull) WarningAmber else AccentBlue
+                        fontWeight = FontWeight.ExtraBold,
+                        color = capacityColor
                     )
                     Text(
-                        text = if (ownerSlot.freeSlots > 0) "$freeFa جای خالی" else "تکمیل ظرفیت",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (ownerSlot.freeSlots > 0) ProfitGreen else WarningAmber
+                        text = capacityLabel,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = capacityColor
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (slotIndex in 0 until owner.maxSlots) {
-                        val isFilled = slotIndex < ownerSlot.usedSlots
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .then(
-                                    if (isFilled) Modifier.background(FlowAccentBrush)
-                                    else Modifier.background(BgCard)
-                                )
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onEditOwner, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "ویرایش", tint = TextSecondary, modifier = Modifier.size(17.dp))
+                    }
+                    IconButton(onClick = onDeleteOwner, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = DangerRose.copy(alpha = 0.8f), modifier = Modifier.size(17.dp))
                     }
                 }
             }
 
+            // نوار بصری اسلات‌ها
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (owner.isActive) {
-                    Row(
+                for (slotIndex in 0 until owner.maxSlots) {
+                    val isFilled = slotIndex < ownerSlot.usedSlots
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(AccentBlue.copy(alpha = 0.14f))
-                            .border(1.dp, AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
-                            .clickable(onClick = onAddMember)
-                            .padding(vertical = 8.dp, horizontal = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("افزودن ممبر", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentBlue)
-                    }
-                }
-
-                if (ownerSlot.activeMembers.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(AccentPurple.copy(alpha = 0.15f))
-                            .border(1.dp, AccentPurple.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
-                            .clickable(onClick = onBulkMigrate)
-                            .padding(vertical = 8.dp, horizontal = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = AccentPurple, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("انتقال گروهی", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentPurple)
-                    }
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .then(
+                                if (isFilled) Modifier.background(FlowAccentBrush)
+                                else Modifier.background(BgCard)
+                            )
+                    )
                 }
             }
 
-            if (ownerSlot.activeMembers.isNotEmpty()) {
-                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    ownerSlot.activeMembers.forEach { memberUi ->
-                        MemberCompactRow(
-                            item = memberUi,
-                            onClick = { onMemberClick(memberUi) },
-                            onInvoiceClick = { onIssueInvoice(memberUi) }
+            // دکمه آکاردئونی / دراپ‌داون نمایش اعضا
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BgDeep.copy(alpha = 0.55f))
+                    .border(
+                        1.dp,
+                        if (isExpanded) AccentBlue.copy(alpha = 0.45f) else GlassBorder,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Group,
+                        contentDescription = null,
+                        tint = if (isExpanded) AccentBlue else TextSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        text = if (isExpanded) {
+                            "بستن لیست اعضا (${JalaliCalendar.toPersianDigits(totalMembersCount.toString())})"
+                        } else {
+                            "مشاهده اعضای این Owner (${JalaliCalendar.toPersianDigits(totalMembersCount.toString())})"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isExpanded) AccentBlue else TextPrimary
+                    )
+                }
+
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (isExpanded) "بستن اعضا" else "باز کردن اعضا",
+                    tint = if (isExpanded) AccentBlue else TextSecondary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRotation)
+                )
+            }
+
+            // پنل کشویی اعضا و عملیات‌های مرتبط
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (owner.isActive) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(AccentBlue.copy(alpha = 0.14f))
+                                    .border(1.dp, AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
+                                    .clickable(onClick = onAddMember)
+                                    .padding(vertical = 8.dp, horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("افزودن ممبر", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentBlue)
+                            }
+                        }
+
+                        if (ownerSlot.activeMembers.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(AccentPurple.copy(alpha = 0.15f))
+                                    .border(1.dp, AccentPurple.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
+                                    .clickable(onClick = onBulkMigrate)
+                                    .padding(vertical = 8.dp, horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = AccentPurple, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("انتقال گروهی", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentPurple)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = FlowDivider)
+
+                    if (ownerSlot.activeMembers.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            ownerSlot.activeMembers.forEach { memberUi ->
+                                MemberCompactRow(
+                                    item = memberUi,
+                                    onClick = { onMemberClick(memberUi) },
+                                    onInvoiceClick = { onIssueInvoice(memberUi) }
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "هنوز عضو فعالی در این فمیلی ثبت نشده است.",
+                            fontSize = 11.sp,
+                            color = TextMuted
                         )
                     }
-                }
-            } else {
-                Text(
-                    text = "هنوز عضو فعالی در این فمیلی ثبت نشده است.",
-                    fontSize = 11.sp,
-                    color = TextMuted
-                )
-            }
 
-            if (ownerSlot.inactiveOrExpiredMembers.isNotEmpty()) {
-                Text(
-                    text = if (showArchived) {
-                        "بستن آرشیو (${JalaliCalendar.toPersianDigits(ownerSlot.inactiveOrExpiredMembers.size.toString())})"
-                    } else {
-                        "نمایش منقضی/عودت‌شده‌ها (${JalaliCalendar.toPersianDigits(ownerSlot.inactiveOrExpiredMembers.size.toString())})"
-                    },
-                    fontSize = 11.sp,
-                    color = AccentCyan,
-                    modifier = Modifier
-                        .clickable { showArchived = !showArchived }
-                        .padding(vertical = 2.dp)
-                )
-                if (showArchived) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ownerSlot.inactiveOrExpiredMembers.forEach { memberUi ->
-                            MemberCompactRow(
-                                item = memberUi,
-                                onClick = { onMemberClick(memberUi) },
-                                onInvoiceClick = { onIssueInvoice(memberUi) }
-                            )
+                    if (ownerSlot.inactiveOrExpiredMembers.isNotEmpty()) {
+                        Text(
+                            text = if (showArchived) {
+                                "بستن آرشیو (${JalaliCalendar.toPersianDigits(ownerSlot.inactiveOrExpiredMembers.size.toString())})"
+                            } else {
+                                "نمایش منقضی/عودت‌شده‌ها (${JalaliCalendar.toPersianDigits(ownerSlot.inactiveOrExpiredMembers.size.toString())})"
+                            },
+                            fontSize = 11.sp,
+                            color = AccentCyan,
+                            modifier = Modifier
+                                .clickable { showArchived = !showArchived }
+                                .padding(vertical = 2.dp)
+                        )
+                        if (showArchived) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ownerSlot.inactiveOrExpiredMembers.forEach { memberUi ->
+                                    MemberCompactRow(
+                                        item = memberUi,
+                                        onClick = { onMemberClick(memberUi) },
+                                        onInvoiceClick = { onIssueInvoice(memberUi) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1048,7 +1150,7 @@ private fun ExpiringMemberCard(
 
             Button(
                 onClick = onQuickRenew,
-                colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = BgDeep),
+                colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = OnAccent),
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             ) {
