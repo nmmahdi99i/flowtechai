@@ -13,8 +13,8 @@ android {
         applicationId = "com.flowtechai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.2"
+        versionCode = 4
+        versionName = "1.1.3"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -38,13 +38,15 @@ android {
                 keyAlias = kAlias
                 keyPassword = kPass
             }
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             // در صورت وجود Keystore رسمی از امضای رسمی استفاده می‌شود؛ در غیر این صورت برای جلوگیری از خطای بیلد از امضای دیباگ
             val releaseSigning = signingConfigs.getByName("release")
             signingConfig = if (releaseSigning.storeFile?.exists() == true) {
@@ -70,6 +72,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

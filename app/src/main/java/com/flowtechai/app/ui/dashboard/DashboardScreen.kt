@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.flowtechai.app.BuildConfig
 import com.flowtechai.app.data.db.QuickProfitEntity
 import com.flowtechai.app.domain.DailyLedgerEntry
 import com.flowtechai.app.domain.DailyLedgerSummary
@@ -185,7 +186,7 @@ fun DashboardScreen(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "v1.1.2",
+                                text = "v${BuildConfig.VERSION_NAME}",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AccentBlue

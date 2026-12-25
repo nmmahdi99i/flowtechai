@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.flowtechai.app.BuildConfig
 import com.flowtechai.app.data.backup.BackupManager
 import com.flowtechai.app.domain.InvoicePayload
 import com.flowtechai.app.ui.components.ConfirmDeleteDialog
@@ -428,7 +429,7 @@ fun SettingsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Flowtechai Ledger v1.1.2 • واحد پول: تومان • @flowtechai",
+                    text = "Flowtechai Ledger v${BuildConfig.VERSION_NAME} • واحد پول: تومان • @flowtechai",
                     fontSize = 11.sp,
                     color = TextMuted
                 )
