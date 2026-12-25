@@ -69,6 +69,12 @@ data class OwnerWithSlots(
     val isLimitReadyToRetest: Boolean get() = owner.isLimited && (limitRemainingDays ?: 0L) <= 0L
 }
 
+data class GeminiSlotSummary(
+    val activeMembersCount: Int,
+    val availableFreeSlots: Int,
+    val suspendedFreeSlots: Int
+)
+
 data class GeminiUiState(
     val todayEpochDay: Long = JalaliCalendar.todayEpochDay(),
     val searchQuery: String = "",
@@ -80,6 +86,7 @@ data class GeminiUiState(
     val replacementLogs: List<ReplacementLogEntity> = emptyList(),
     val totalActiveMembers: Int = 0,
     val totalFreeSlots: Int = 0,
+    val totalSuspendedSlots: Int = 0,
     val todayDailyRunRate: Long = 0L
 )
 
@@ -150,8 +157,7 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
         }
 
         val activeOwnersOnly = owners.filter { it.isActive }
-        val totalFree = ownerCards.filter { it.owner.isActive }.sumOf { it.freeSlots }
-        val activeMembersCount = memberUiList.count { it.isActiveToday }
+        val slotSummary = computeSlotSummary(ownerCards, memberUiList)
         val runRateToday = memberUiList.sumOf { it.dailyRateToday }
 
         GeminiUiState(
@@ -163,8 +169,9 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
             expiringSoonMembers = expiringList,
             searchResults = filteredSearch,
             replacementLogs = logs,
-            totalActiveMembers = activeMembersCount,
-            totalFreeSlots = totalFree,
+            totalActiveMembers = slotSummary.activeMembersCount,
+            totalFreeSlots = slotSummary.availableFreeSlots,
+            totalSuspendedSlots = slotSummary.suspendedFreeSlots,
             todayDailyRunRate = runRateToday
         )
     }.stateIn(
@@ -506,6 +513,31 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return GeminiViewModel(db) as T
+        }
+    }
+
+    companion object {
+        fun computeSlotSummary(
+            ownerCards: List<OwnerWithSlots>,
+            allMembers: List<MemberUiModel>
+        ): GeminiSlotSummary {
+            val activeMembersCount = allMembers.count { it.isActiveToday }
+            var availableFreeSlots = 0
+            var suspendedFreeSlots = 0
+            for (card in ownerCards) {
+                if (!card.owner.isActive) continue
+                val emptySlots = (card.owner.maxSlots - card.activeMembers.size).coerceAtLeast(0)
+                if (card.owner.isLimited) {
+                    suspendedFreeSlots += emptySlots
+                } else {
+                    availableFreeSlots += emptySlots
+                }
+            }
+            return GeminiSlotSummary(
+                activeMembersCount = activeMembersCount,
+                availableFreeSlots = availableFreeSlots,
+                suspendedFreeSlots = suspendedFreeSlots
+            )
         }
     }
 }

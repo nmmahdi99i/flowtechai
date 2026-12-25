@@ -563,28 +563,61 @@ fun GeminiScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                GeminiTopStatPill(
-                    modifier = Modifier.weight(1f),
-                    label = "اعضای فعال",
-                    value = "${JalaliCalendar.toPersianDigits(state.totalActiveMembers.toString())} اکانت",
-                    color = AccentBlue
-                )
-                GeminiTopStatPill(
-                    modifier = Modifier.weight(1f),
-                    label = "اسلات خالی",
-                    value = "${JalaliCalendar.toPersianDigits(state.totalFreeSlots.toString())} جا",
-                    color = ProfitGreen
-                )
-                GeminiTopStatPill(
-                    modifier = Modifier.weight(1.25f),
-                    label = "روزشمار امروز",
-                    value = JalaliCalendar.formatToman(state.todayDailyRunRate),
-                    color = AccentPurple
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GeminiTopStatPill(
+                        modifier = Modifier.weight(1f),
+                        label = "اعضای فعال",
+                        value = "${JalaliCalendar.toPersianDigits(state.totalActiveMembers.toString())} اکانت",
+                        color = AccentBlue
+                    )
+                    GeminiTopStatPill(
+                        modifier = Modifier.weight(1f),
+                        label = "اسلات خالی",
+                        value = "${JalaliCalendar.toPersianDigits(state.totalFreeSlots.toString())} جا",
+                        color = ProfitGreen
+                    )
+                    GeminiTopStatPill(
+                        modifier = Modifier.weight(1f),
+                        label = "معلق",
+                        value = "${JalaliCalendar.toPersianDigits(state.totalSuspendedSlots.toString())} جا",
+                        color = LimitBadgeText,
+                        containerColor = if (state.totalSuspendedSlots > 0) LimitBadgeBg else SurfaceInset,
+                        borderColor = if (state.totalSuspendedSlots > 0) LimitBadgeBorder else LimitBadgeBorder.copy(alpha = 0.45f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceInset)
+                        .border(1.dp, AccentPurple.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "روزشمار امروز جمنای",
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = JalaliCalendar.formatToman(state.todayDailyRunRate),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AccentPurple,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -767,23 +800,33 @@ private fun GeminiTopStatPill(
     modifier: Modifier = Modifier,
     label: String,
     value: String,
-    color: Color
+    color: Color,
+    containerColor: Color = SurfaceInset,
+    borderColor: Color = color.copy(alpha = 0.32f)
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(BgDeep.copy(alpha = 0.6f))
-            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+            .background(containerColor)
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(text = label, fontSize = 10.sp, color = TextSecondary)
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = TextSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
         Text(
             text = value,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = color,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }

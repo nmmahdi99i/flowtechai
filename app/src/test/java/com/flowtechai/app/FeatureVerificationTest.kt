@@ -12,6 +12,9 @@ import com.flowtechai.app.domain.FinanceEngine
 import com.flowtechai.app.domain.LedgerItemCategory
 import com.flowtechai.app.domain.TimeRangeFilter
 import com.flowtechai.app.ui.dashboard.DashboardViewModel
+import com.flowtechai.app.ui.gemini.GeminiViewModel
+import com.flowtechai.app.ui.gemini.MemberUiModel
+import com.flowtechai.app.ui.gemini.OwnerWithSlots
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -400,5 +403,135 @@ class FeatureVerificationTest {
 
         assertEquals(1, quickProfits.size)
         assertEquals(50_000L, quickProfits[0].amount)
+    }
+
+    @Test
+    fun suspendedEmptySlotsSeparateLimitedOwnersWithoutAlteringFinances() {
+        val today = 20_200L
+
+        fun makeMemberUi(id: Long, ownerId: Long, ownerEmail: String): MemberUiModel {
+            val entity = FamilyMemberEntity(
+                id = id,
+                ownerId = ownerId,
+                memberEmail = "m$id@gmail.com",
+                salePrice = 300_000L,
+                durationDays = 30,
+                startEpochDay = today - 5L,
+                status = AccountStatus.ACTIVE,
+                invoiceCode = "GM-$id"
+            )
+            return MemberUiModel(
+                member = entity,
+                ownerEmail = ownerEmail,
+                ownerLabel = "",
+                remainingDays = entity.endEpochDay - today,
+                isActiveToday = true,
+                isExpired = false,
+                isExpiringSoon = false,
+                accruedSoFar = FinanceEngine.memberAccruedUpTo(entity, today),
+                dailyRateToday = FinanceEngine.memberEarningOnDay(entity, today),
+                replacementCount = 0
+            )
+        }
+
+        // Owner 1 (non-limited, active): 5 slots, 2 active -> 3 available empty
+        val ownerNormal = FamilyOwnerEntity(
+            id = 1L,
+            ownerEmail = "normal@gmail.com",
+            maxSlots = 5,
+            createdEpochDay = today - 10L,
+            isActive = true,
+            isLimited = false
+        )
+        // Owner 2 (limited, active, countdown expired <= 0 -> still suspended until cleared): 5 slots, 1 active -> 4 suspended empty
+        val ownerLimited = FamilyOwnerEntity(
+            id = 2L,
+            ownerEmail = "limited@gmail.com",
+            maxSlots = 5,
+            createdEpochDay = today - 40L,
+            isActive = true,
+            isLimited = true,
+            limitDurationDays = 30,
+            limitEndTimestamp = FamilyOwnerEntity.computeLimitEndTimestamp(today - 35L, 30)
+        )
+        // Owner 3 (limited, over-capacity): 2 slots, 3 active -> 0 suspended empty (never negative)
+        val ownerOverCap = FamilyOwnerEntity(
+            id = 3L,
+            ownerEmail = "overcap@gmail.com",
+            maxSlots = 2,
+            createdEpochDay = today - 10L,
+            isActive = true,
+            isLimited = true,
+            limitDurationDays = 30,
+            limitEndTimestamp = FamilyOwnerEntity.computeLimitEndTimestamp(today, 30)
+        )
+        // Owner 4 (inactive archived limited owner): 5 slots, 0 active -> 0 available, 0 suspended
+        val ownerArchived = FamilyOwnerEntity(
+            id = 4L,
+            ownerEmail = "archived@gmail.com",
+            maxSlots = 5,
+            createdEpochDay = today - 50L,
+            isActive = false,
+            isLimited = true
+        )
+
+        val normalMembers = listOf(makeMemberUi(1, 1, ownerNormal.ownerEmail), makeMemberUi(2, 1, ownerNormal.ownerEmail))
+        val limitedMembers = listOf(makeMemberUi(3, 2, ownerLimited.ownerEmail))
+        val overCapMembers = listOf(
+            makeMemberUi(4, 3, ownerOverCap.ownerEmail),
+            makeMemberUi(5, 3, ownerOverCap.ownerEmail),
+            makeMemberUi(6, 3, ownerOverCap.ownerEmail)
+        )
+        val allMembersUi = normalMembers + limitedMembers + overCapMembers
+
+        val cardsWhenLimited = listOf(
+            OwnerWithSlots(ownerNormal, normalMembers, emptyList(), ownerNormal.remainingLimitDays(today)),
+            OwnerWithSlots(ownerLimited, limitedMembers, emptyList(), ownerLimited.remainingLimitDays(today)),
+            OwnerWithSlots(ownerOverCap, overCapMembers, emptyList(), ownerOverCap.remainingLimitDays(today)),
+            OwnerWithSlots(ownerArchived, emptyList(), emptyList(), ownerArchived.remainingLimitDays(today))
+        )
+
+        val summaryLimited = GeminiViewModel.computeSlotSummary(cardsWhenLimited, allMembersUi)
+        assertEquals(6, summaryLimited.activeMembersCount)
+        assertEquals(3, summaryLimited.availableFreeSlots)
+        assertEquals(4, summaryLimited.suspendedFreeSlots) // 4 from ownerLimited + 0 from overCap + 0 from archived
+
+        // Clearing limit on ownerLimited immediately moves its 4 empty slots from معلق -> اسلات خالی
+        val ownerLimitedCleared = ownerLimited.copy(isLimited = false, limitEndTimestamp = null)
+        val cardsAfterClear = listOf(
+            OwnerWithSlots(ownerNormal, normalMembers, emptyList(), null),
+            OwnerWithSlots(ownerLimitedCleared, limitedMembers, emptyList(), null),
+            OwnerWithSlots(ownerOverCap, overCapMembers, emptyList(), ownerOverCap.remainingLimitDays(today)),
+            OwnerWithSlots(ownerArchived, emptyList(), emptyList(), ownerArchived.remainingLimitDays(today))
+        )
+
+        val summaryCleared = GeminiViewModel.computeSlotSummary(cardsAfterClear, allMembersUi)
+        assertEquals(6, summaryCleared.activeMembersCount)
+        assertEquals(7, summaryCleared.availableFreeSlots)
+        assertEquals(0, summaryCleared.suspendedFreeSlots)
+
+        // Financial totals must be 100% identical before & after toggling limit
+        val memberEntities = allMembersUi.map { it.member }
+        val financeBefore = FinanceEngine.computePeriodSummary(
+            filter = TimeRangeFilter.ALL_TIME,
+            todayEpochDay = today,
+            owners = listOf(ownerNormal, ownerLimited, ownerOverCap, ownerArchived),
+            members = memberEntities,
+            replacementLogs = emptyList(),
+            vpnSales = emptyList(),
+            customSales = emptyList(),
+            expenses = emptyList()
+        )
+        val financeAfter = FinanceEngine.computePeriodSummary(
+            filter = TimeRangeFilter.ALL_TIME,
+            todayEpochDay = today,
+            owners = listOf(ownerNormal, ownerLimitedCleared, ownerOverCap, ownerArchived),
+            members = memberEntities,
+            replacementLogs = emptyList(),
+            vpnSales = emptyList(),
+            customSales = emptyList(),
+            expenses = emptyList()
+        )
+        assertEquals(financeBefore, financeAfter)
     }
 }
