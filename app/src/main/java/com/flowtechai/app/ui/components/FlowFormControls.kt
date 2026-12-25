@@ -38,6 +38,8 @@ import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.GlassBorder
+import com.flowtechai.app.ui.theme.OnGradient
+import com.flowtechai.app.ui.theme.SurfaceInset
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -76,8 +78,8 @@ fun FlowTextField(
             focusedLabelColor = AccentBlue,
             unfocusedLabelColor = TextSecondary,
             cursorColor = AccentBlue,
-            focusedContainerColor = BgDeep.copy(alpha = 0.65f),
-            unfocusedContainerColor = BgDeep.copy(alpha = 0.45f)
+            focusedContainerColor = SurfaceInset,
+            unfocusedContainerColor = SurfaceInset
         )
     )
 }
@@ -109,7 +111,7 @@ fun FlowDateSelectorField(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(BgDeep.copy(alpha = 0.65f))
+                .background(SurfaceInset)
                 .border(1.dp, AccentPurple.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 13.dp),
@@ -169,7 +171,7 @@ fun ConfirmDeleteDialog(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = DangerRose,
-                    contentColor = Color.White
+                    contentColor = OnGradient
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {

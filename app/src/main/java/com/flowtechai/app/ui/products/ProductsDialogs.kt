@@ -51,7 +51,10 @@ import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.SwitchUncheckedThumb
+import com.flowtechai.app.ui.theme.SwitchUncheckedTrack
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
 import com.flowtechai.app.ui.theme.WarningAmber
@@ -185,7 +188,7 @@ fun AddOrEditCustomProductDialog(
                             text = label,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isSel) Color.White else TextSecondary
+                            color = if (isSel) OnGradient else TextSecondary
                         )
                     }
                 }
@@ -224,8 +227,11 @@ fun AddOrEditCustomProductDialog(
                     }
                 },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AccentBlue
+                    checkedThumbColor = OnGradient,
+                    checkedTrackColor = AccentBlue,
+                    uncheckedThumbColor = SwitchUncheckedThumb,
+                    uncheckedTrackColor = SwitchUncheckedTrack,
+                    uncheckedBorderColor = GlassBorder
                 )
             )
         }
@@ -488,8 +494,11 @@ fun AddOrEditCustomSaleDialog(
                     }
                 },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AccentBlue
+                    checkedThumbColor = OnGradient,
+                    checkedTrackColor = AccentBlue,
+                    uncheckedThumbColor = SwitchUncheckedThumb,
+                    uncheckedTrackColor = SwitchUncheckedTrack,
+                    uncheckedBorderColor = GlassBorder
                 )
             )
         }
@@ -718,7 +727,7 @@ fun AddOrEditExpenseDialog(
                             text = cat,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isSel) Color.White else TextPrimary
+                            color = if (isSel) OnGradient else TextPrimary
                         )
                     }
                 }
@@ -753,7 +762,7 @@ fun AddOrEditExpenseDialog(
             Button(
                 enabled = title.trim().isNotEmpty() && parsedAmount > 0L,
                 onClick = { onSave(title, category, parsedAmount, epochDay, notes) },
-                colors = ButtonDefaults.buttonColors(containerColor = DangerRose, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = DangerRose, contentColor = OnGradient),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(if (existing == null) "ثبت هزینه" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)

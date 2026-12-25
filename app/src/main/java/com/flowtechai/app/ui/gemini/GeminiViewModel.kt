@@ -59,11 +59,14 @@ data class MemberUiModel(
 data class OwnerWithSlots(
     val owner: FamilyOwnerEntity,
     val activeMembers: List<MemberUiModel>,
-    val inactiveOrExpiredMembers: List<MemberUiModel>
+    val inactiveOrExpiredMembers: List<MemberUiModel>,
+    val limitRemainingDays: Long? = null
 ) {
     val usedSlots: Int get() = activeMembers.size
     val freeSlots: Int get() = (owner.maxSlots - activeMembers.size).coerceAtLeast(0)
     val isFull: Boolean get() = freeSlots == 0
+    val isLimitedActive: Boolean get() = owner.isLimited && (limitRemainingDays ?: 0L) > 0L
+    val isLimitReadyToRetest: Boolean get() = owner.isLimited && (limitRemainingDays ?: 0L) <= 0L
 }
 
 data class GeminiUiState(
@@ -123,7 +126,8 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
             OwnerWithSlots(
                 owner = owner,
                 activeMembers = active,
-                inactiveOrExpiredMembers = other
+                inactiveOrExpiredMembers = other,
+                limitRemainingDays = owner.remainingLimitDays(today)
             )
         }
 
@@ -181,10 +185,26 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
         maxSlots: Int,
         createdEpochDay: Long,
         isActive: Boolean,
-        notes: String
+        notes: String,
+        isLimited: Boolean = existing?.isLimited ?: false,
+        limitDurationDays: Int = existing?.limitDurationDays ?: 30
     ) {
         val cleanEmail = ownerEmail.trim()
         if (cleanEmail.isBlank()) return
+        val safeLimitDays = limitDurationDays.coerceIn(1, FamilyOwnerEntity.MAX_LIMIT_DAYS)
+        val today = DateClock.todayEpochDay.value
+        val resolvedLimitEndTimestamp: Long? = if (!isLimited) {
+            null
+        } else if (existing != null &&
+            existing.isLimited &&
+            existing.limitEndTimestamp != null &&
+            existing.limitDurationDays == safeLimitDays
+        ) {
+            existing.limitEndTimestamp
+        } else {
+            FamilyOwnerEntity.computeLimitEndTimestamp(today, safeLimitDays)
+        }
+
         viewModelScope.launch(Dispatchers.IO) {
             val entity = if (existing == null) {
                 FamilyOwnerEntity(
@@ -194,7 +214,10 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
                     maxSlots = maxSlots.coerceIn(1, 10),
                     createdEpochDay = createdEpochDay,
                     isActive = isActive,
-                    notes = notes.trim()
+                    notes = notes.trim(),
+                    isLimited = isLimited,
+                    limitDurationDays = safeLimitDays,
+                    limitEndTimestamp = resolvedLimitEndTimestamp
                 )
             } else {
                 existing.copy(
@@ -204,7 +227,10 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
                     maxSlots = maxSlots.coerceIn(1, 10),
                     createdEpochDay = createdEpochDay,
                     isActive = isActive,
-                    notes = notes.trim()
+                    notes = notes.trim(),
+                    isLimited = isLimited,
+                    limitDurationDays = safeLimitDays,
+                    limitEndTimestamp = resolvedLimitEndTimestamp
                 )
             }
             if (existing == null) {
@@ -212,6 +238,32 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
             } else {
                 db.familyDao().updateOwner(entity)
             }
+        }
+    }
+
+    fun setOwnerLimited(owner: FamilyOwnerEntity, durationDays: Int) {
+        val safeDays = durationDays.coerceIn(1, FamilyOwnerEntity.MAX_LIMIT_DAYS)
+        val today = DateClock.todayEpochDay.value
+        val endTimestamp = FamilyOwnerEntity.computeLimitEndTimestamp(today, safeDays)
+        viewModelScope.launch(Dispatchers.IO) {
+            db.familyDao().updateOwner(
+                owner.copy(
+                    isLimited = true,
+                    limitDurationDays = safeDays,
+                    limitEndTimestamp = endTimestamp
+                )
+            )
+        }
+    }
+
+    fun clearOwnerLimited(owner: FamilyOwnerEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.familyDao().updateOwner(
+                owner.copy(
+                    isLimited = false,
+                    limitEndTimestamp = null
+                )
+            )
         }
     }
 

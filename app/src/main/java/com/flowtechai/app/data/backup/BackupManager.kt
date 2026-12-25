@@ -3,8 +3,10 @@ package com.flowtechai.app.data.backup
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.Keep
 import androidx.core.content.FileProvider
 import androidx.room.withTransaction
+import com.flowtechai.app.data.db.AccountStatus
 import com.flowtechai.app.data.db.AppDatabase
 import com.flowtechai.app.data.db.CustomProductEntity
 import com.flowtechai.app.data.db.CustomSaleEntity
@@ -13,38 +15,63 @@ import com.flowtechai.app.data.db.FamilyMemberEntity
 import com.flowtechai.app.data.db.FamilyOwnerEntity
 import com.flowtechai.app.data.db.QuickProfitEntity
 import com.flowtechai.app.data.db.ReplacementLogEntity
+import com.flowtechai.app.data.db.RevenueModel
 import com.flowtechai.app.data.db.VpnPlanEntity
 import com.flowtechai.app.data.db.VpnSaleEntity
 import com.flowtechai.app.util.JalaliCalendar
 import com.google.gson.GsonBuilder
+import com.google.gson.annotations.SerializedName
 import java.io.File
 
+@Keep
 data class FlowtechBackupPayload(
+    @SerializedName("version")
     val version: Int = 1,
-    val appName: String = "Flowtechai",
+    @SerializedName("appName")
+    val appName: String? = "Flowtechai",
+    @SerializedName("exportedAtMillis")
     val exportedAtMillis: Long = System.currentTimeMillis(),
-    val exportedJalaliDate: String = JalaliCalendar.todayJalali().formatNumeric(),
-    val familyOwners: List<FamilyOwnerEntity>? = emptyList(),
-    val familyMembers: List<FamilyMemberEntity>? = emptyList(),
-    val replacementLogs: List<ReplacementLogEntity>? = emptyList(),
-    val vpnPlans: List<VpnPlanEntity>? = emptyList(),
-    val vpnSales: List<VpnSaleEntity>? = emptyList(),
-    val customProducts: List<CustomProductEntity>? = emptyList(),
-    val customSales: List<CustomSaleEntity>? = emptyList(),
-    val expenses: List<ExpenseEntity>? = emptyList(),
-    val quickProfits: List<QuickProfitEntity>? = emptyList()
+    @SerializedName("exportedJalaliDate")
+    val exportedJalaliDate: String? = JalaliCalendar.todayJalali().formatNumeric(),
+    @SerializedName("familyOwners")
+    val familyOwners: List<FamilyOwnerEntity?>? = emptyList(),
+    @SerializedName("familyMembers")
+    val familyMembers: List<FamilyMemberEntity?>? = emptyList(),
+    @SerializedName("replacementLogs")
+    val replacementLogs: List<ReplacementLogEntity?>? = emptyList(),
+    @SerializedName("vpnPlans")
+    val vpnPlans: List<VpnPlanEntity?>? = emptyList(),
+    @SerializedName("vpnSales")
+    val vpnSales: List<VpnSaleEntity?>? = emptyList(),
+    @SerializedName("customProducts")
+    val customProducts: List<CustomProductEntity?>? = emptyList(),
+    @SerializedName("customSales")
+    val customSales: List<CustomSaleEntity?>? = emptyList(),
+    @SerializedName("expenses")
+    val expenses: List<ExpenseEntity?>? = emptyList(),
+    @SerializedName("quickProfits")
+    val quickProfits: List<QuickProfitEntity?>? = emptyList()
 )
 
+@Keep
 data class RestoreSummary(
+    @SerializedName("ownersCount")
     val ownersCount: Int,
+    @SerializedName("membersCount")
     val membersCount: Int,
+    @SerializedName("vpnSalesCount")
     val vpnSalesCount: Int,
+    @SerializedName("customSalesCount")
     val customSalesCount: Int,
+    @SerializedName("expensesCount")
     val expensesCount: Int,
+    @SerializedName("quickProfitsCount")
     val quickProfitsCount: Int = 0,
+    @SerializedName("exportedDate")
     val exportedDate: String
 )
 
+@Keep
 object BackupManager {
 
     private val gson = GsonBuilder()
@@ -145,15 +172,16 @@ object BackupManager {
                 error("این فایل متعلق به بکاپ اپلیکیشن Flowtechai نیست")
             }
 
-            val owners = payload.familyOwners.orEmpty()
-            val members = payload.familyMembers.orEmpty()
-            val logs = payload.replacementLogs.orEmpty()
-            val vpnPlans = payload.vpnPlans.orEmpty()
-            val vpnSales = payload.vpnSales.orEmpty()
-            val customProducts = payload.customProducts.orEmpty()
-            val customSales = payload.customSales.orEmpty()
-            val expenses = payload.expenses.orEmpty()
-            val quickProfits = payload.quickProfits.orEmpty()
+            val fallbackDay = JalaliCalendar.todayEpochDay()
+            val owners = sanitizeRestoredOwners(payload.familyOwners, fallbackDay)
+            val members = sanitizeRestoredMembers(payload.familyMembers, fallbackDay)
+            val logs = sanitizeRestoredReplacementLogs(payload.replacementLogs, fallbackDay)
+            val vpnPlans = sanitizeRestoredVpnPlans(payload.vpnPlans)
+            val vpnSales = sanitizeRestoredVpnSales(payload.vpnSales, fallbackDay)
+            val customProducts = sanitizeRestoredCustomProducts(payload.customProducts)
+            val customSales = sanitizeRestoredCustomSales(payload.customSales, fallbackDay)
+            val expenses = sanitizeRestoredExpenses(payload.expenses, fallbackDay)
+            val quickProfits = sanitizeRestoredQuickProfits(payload.quickProfits, fallbackDay)
 
             db.withTransaction {
                 db.familyDao().clearReplacementLogs()
@@ -177,6 +205,10 @@ object BackupManager {
                 if (quickProfits.isNotEmpty()) db.quickProfitDao().insertQuickProfits(quickProfits)
             }
 
+            val safeExportDate = payload.exportedJalaliDate
+                ?.takeIf { it.isNotBlank() }
+                ?: JalaliCalendar.todayJalali().formatNumeric()
+
             RestoreSummary(
                 ownersCount = owners.size,
                 membersCount = members.size,
@@ -184,7 +216,274 @@ object BackupManager {
                 customSalesCount = customSales.size,
                 expensesCount = expenses.size,
                 quickProfitsCount = quickProfits.size,
-                exportedDate = payload.exportedJalaliDate
+                exportedDate = safeExportDate
+            )
+        }
+    }
+
+    @Suppress("USELESS_CAST")
+    private fun safeStr(value: String?, fallback: String = ""): String =
+        (value as String?)?.trim() ?: fallback
+
+    /**
+     * ایمن‌سازی رکوردهای FamilyOwner بازیابی‌شده از JSON (مقابله با مقدار null یا 0 ناشی از Gson در بکاپ‌های قدیمی)
+     */
+    internal fun sanitizeRestoredOwners(
+        rawOwners: List<FamilyOwnerEntity?>?,
+        fallbackDay: Long = JalaliCalendar.todayEpochDay()
+    ): List<FamilyOwnerEntity> {
+        return rawOwners.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val email = safeStr(raw.ownerEmail)
+            if (email.isBlank()) return@mapNotNull null
+            val safeDuration = if (raw.limitDurationDays > 0) {
+                raw.limitDurationDays.coerceAtMost(FamilyOwnerEntity.MAX_LIMIT_DAYS)
+            } else {
+                FamilyOwnerEntity.DEFAULT_LIMIT_DAYS
+            }
+            val safeSlots = if (raw.maxSlots > 0) raw.maxSlots.coerceIn(1, 10) else 5
+            val safeCreatedDay = if (raw.createdEpochDay > 0L) raw.createdEpochDay else fallbackDay
+
+            FamilyOwnerEntity(
+                id = raw.id.coerceAtLeast(0L),
+                ownerEmail = email,
+                label = safeStr(raw.label),
+                ownerCost = raw.ownerCost.coerceAtLeast(0L),
+                maxSlots = safeSlots,
+                createdEpochDay = safeCreatedDay,
+                isActive = raw.isActive,
+                notes = safeStr(raw.notes),
+                isLimited = raw.isLimited,
+                limitDurationDays = safeDuration,
+                limitEndTimestamp = if (raw.isLimited) raw.limitEndTimestamp else null
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredMembers(
+        rawMembers: List<FamilyMemberEntity?>?,
+        fallbackDay: Long = JalaliCalendar.todayEpochDay()
+    ): List<FamilyMemberEntity> {
+        val now = System.currentTimeMillis()
+        return rawMembers.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val email = safeStr(raw.memberEmail)
+            if (email.isBlank()) return@mapNotNull null
+            val safeStart = if (raw.startEpochDay > 0L) raw.startEpochDay else fallbackDay
+            val safeDuration = if (raw.durationDays > 0) raw.durationDays else 30
+            val rawStatus = safeStr(raw.status, AccountStatus.ACTIVE)
+            val safeStatus = when (rawStatus) {
+                AccountStatus.ACTIVE, AccountStatus.REFUNDED, AccountStatus.CANCELLED -> rawStatus
+                else -> AccountStatus.ACTIVE
+            }
+            val safeInvoice = safeStr(raw.invoiceCode).ifBlank {
+                JalaliCalendar.generateInvoiceCode("GM", safeStart)
+            }
+
+            FamilyMemberEntity(
+                id = raw.id.coerceAtLeast(0L),
+                ownerId = raw.ownerId.coerceAtLeast(0L),
+                memberEmail = email,
+                customerTelegramId = safeStr(raw.customerTelegramId),
+                customerName = safeStr(raw.customerName),
+                salePrice = raw.salePrice.coerceAtLeast(0L),
+                costPrice = raw.costPrice.coerceAtLeast(0L),
+                durationDays = safeDuration,
+                startEpochDay = safeStart,
+                status = safeStatus,
+                stoppedEpochDay = raw.stoppedEpochDay,
+                refundAmount = raw.refundAmount.coerceAtLeast(0L),
+                invoiceCode = safeInvoice,
+                isWithoutWarranty = raw.isWithoutWarranty,
+                warrantyDays = raw.warrantyDays.coerceAtLeast(0),
+                notes = safeStr(raw.notes),
+                createdAtMillis = if (raw.createdAtMillis > 0L) raw.createdAtMillis else now
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredReplacementLogs(
+        rawLogs: List<ReplacementLogEntity?>?,
+        fallbackDay: Long = JalaliCalendar.todayEpochDay()
+    ): List<ReplacementLogEntity> {
+        val now = System.currentTimeMillis()
+        return rawLogs.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val memberEmail = safeStr(raw.memberEmail)
+            if (memberEmail.isBlank()) return@mapNotNull null
+            ReplacementLogEntity(
+                id = raw.id.coerceAtLeast(0L),
+                memberId = raw.memberId.coerceAtLeast(0L),
+                memberEmail = memberEmail,
+                oldOwnerId = raw.oldOwnerId.coerceAtLeast(0L),
+                oldOwnerEmail = safeStr(raw.oldOwnerEmail),
+                newOwnerId = raw.newOwnerId.coerceAtLeast(0L),
+                newOwnerEmail = safeStr(raw.newOwnerEmail),
+                replacedEpochDay = if (raw.replacedEpochDay > 0L) raw.replacedEpochDay else fallbackDay,
+                replacementCost = raw.replacementCost.coerceAtLeast(0L),
+                reason = safeStr(raw.reason),
+                createdAtMillis = if (raw.createdAtMillis > 0L) raw.createdAtMillis else now
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredVpnPlans(rawPlans: List<VpnPlanEntity?>?): List<VpnPlanEntity> {
+        return rawPlans.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val safeVolume = if (raw.volumeGb > 0) raw.volumeGb else 30
+            val safeName = safeStr(raw.name).ifBlank {
+                "فیلترشکن ${JalaliCalendar.toPersianDigits(safeVolume.toString())} گیگ"
+            }
+            VpnPlanEntity(
+                id = raw.id.coerceAtLeast(0L),
+                name = safeName,
+                volumeGb = safeVolume,
+                defaultSalePrice = raw.defaultSalePrice.coerceAtLeast(0L),
+                defaultProfit = raw.defaultProfit.coerceAtLeast(0L),
+                defaultDurationDays = if (raw.defaultDurationDays > 0) raw.defaultDurationDays else 30,
+                isActive = raw.isActive,
+                isWithoutWarranty = raw.isWithoutWarranty,
+                defaultWarrantyDays = raw.defaultWarrantyDays.coerceAtLeast(0)
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredVpnSales(
+        rawSales: List<VpnSaleEntity?>?,
+        fallbackDay: Long = JalaliCalendar.todayEpochDay()
+    ): List<VpnSaleEntity> {
+        val now = System.currentTimeMillis()
+        return rawSales.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val safeDay = if (raw.saleEpochDay > 0L) raw.saleEpochDay else fallbackDay
+            val safeVolume = if (raw.volumeGb > 0) raw.volumeGb else 30
+            val safePlanName = safeStr(raw.planName).ifBlank {
+                "فیلترشکن ${JalaliCalendar.toPersianDigits(safeVolume.toString())} گیگ"
+            }
+            val safeInvoice = safeStr(raw.invoiceCode).ifBlank {
+                JalaliCalendar.generateInvoiceCode("VP", safeDay)
+            }
+            VpnSaleEntity(
+                id = raw.id.coerceAtLeast(0L),
+                planId = raw.planId,
+                planName = safePlanName,
+                volumeGb = safeVolume,
+                salePrice = raw.salePrice.coerceAtLeast(0L),
+                profit = raw.profit.coerceAtLeast(0L),
+                durationDays = if (raw.durationDays > 0) raw.durationDays else 30,
+                saleEpochDay = safeDay,
+                accountIdentifier = safeStr(raw.accountIdentifier),
+                customerTelegramId = safeStr(raw.customerTelegramId),
+                customerName = safeStr(raw.customerName),
+                invoiceCode = safeInvoice,
+                isWithoutWarranty = raw.isWithoutWarranty,
+                warrantyDays = raw.warrantyDays.coerceAtLeast(0),
+                notes = safeStr(raw.notes),
+                createdAtMillis = if (raw.createdAtMillis > 0L) raw.createdAtMillis else now
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredCustomProducts(rawProducts: List<CustomProductEntity?>?): List<CustomProductEntity> {
+        return rawProducts.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val name = safeStr(raw.name)
+            if (name.isBlank()) return@mapNotNull null
+            val model = safeStr(raw.revenueModel, RevenueModel.INSTANT).let {
+                if (it == RevenueModel.DAILY_ACCRUAL) RevenueModel.DAILY_ACCRUAL else RevenueModel.INSTANT
+            }
+            CustomProductEntity(
+                id = raw.id.coerceAtLeast(0L),
+                name = name,
+                defaultSalePrice = raw.defaultSalePrice.coerceAtLeast(0L),
+                defaultProfit = raw.defaultProfit.coerceAtLeast(0L),
+                revenueModel = model,
+                defaultDurationDays = if (raw.defaultDurationDays > 0) raw.defaultDurationDays else 30,
+                isActive = raw.isActive,
+                isWithoutWarranty = raw.isWithoutWarranty,
+                defaultWarrantyDays = raw.defaultWarrantyDays.coerceAtLeast(0)
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredCustomSales(
+        rawSales: List<CustomSaleEntity?>?,
+        fallbackDay: Long = JalaliCalendar.todayEpochDay()
+    ): List<CustomSaleEntity> {
+        val now = System.currentTimeMillis()
+        return rawSales.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val productName = safeStr(raw.productName)
+            if (productName.isBlank()) return@mapNotNull null
+            val safeDay = if (raw.saleEpochDay > 0L) raw.saleEpochDay else fallbackDay
+            val model = safeStr(raw.revenueModel, RevenueModel.INSTANT).let {
+                if (it == RevenueModel.DAILY_ACCRUAL) RevenueModel.DAILY_ACCRUAL else RevenueModel.INSTANT
+            }
+            val rawStatus = safeStr(raw.status, AccountStatus.ACTIVE)
+            val safeStatus = when (rawStatus) {
+                AccountStatus.ACTIVE, AccountStatus.REFUNDED, AccountStatus.CANCELLED -> rawStatus
+                else -> AccountStatus.ACTIVE
+            }
+            val safeInvoice = safeStr(raw.invoiceCode).ifBlank {
+                JalaliCalendar.generateInvoiceCode("PR", safeDay)
+            }
+            CustomSaleEntity(
+                id = raw.id.coerceAtLeast(0L),
+                productId = raw.productId.coerceAtLeast(0L),
+                productName = productName,
+                revenueModel = model,
+                salePrice = raw.salePrice.coerceAtLeast(0L),
+                profit = raw.profit.coerceAtLeast(0L),
+                durationDays = if (raw.durationDays > 0) raw.durationDays else 30,
+                saleEpochDay = safeDay,
+                stoppedEpochDay = raw.stoppedEpochDay,
+                refundAmount = raw.refundAmount.coerceAtLeast(0L),
+                status = safeStatus,
+                accountIdentifier = safeStr(raw.accountIdentifier),
+                customerTelegramId = safeStr(raw.customerTelegramId),
+                customerName = safeStr(raw.customerName),
+                invoiceCode = safeInvoice,
+                isWithoutWarranty = raw.isWithoutWarranty,
+                warrantyDays = raw.warrantyDays.coerceAtLeast(0),
+                notes = safeStr(raw.notes),
+                createdAtMillis = if (raw.createdAtMillis > 0L) raw.createdAtMillis else now
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredExpenses(
+        rawExpenses: List<ExpenseEntity?>?,
+        fallbackDay: Long = JalaliCalendar.todayEpochDay()
+    ): List<ExpenseEntity> {
+        val now = System.currentTimeMillis()
+        return rawExpenses.orEmpty().mapNotNull { raw ->
+            if (raw == null) return@mapNotNull null
+            val title = safeStr(raw.title)
+            if (title.isBlank() || raw.amount <= 0L) return@mapNotNull null
+            ExpenseEntity(
+                id = raw.id.coerceAtLeast(0L),
+                title = title,
+                category = safeStr(raw.category, "سایر").ifBlank { "سایر" },
+                amount = raw.amount.coerceAtLeast(0L),
+                epochDay = if (raw.epochDay > 0L) raw.epochDay else fallbackDay,
+                notes = safeStr(raw.notes),
+                createdAtMillis = if (raw.createdAtMillis > 0L) raw.createdAtMillis else now
+            )
+        }
+    }
+
+    internal fun sanitizeRestoredQuickProfits(
+        rawQuickProfits: List<QuickProfitEntity?>?,
+        fallbackDay: Long = JalaliCalendar.todayEpochDay()
+    ): List<QuickProfitEntity> {
+        val now = System.currentTimeMillis()
+        return rawQuickProfits.orEmpty().mapNotNull { raw ->
+            if (raw == null || raw.amount <= 0L) return@mapNotNull null
+            QuickProfitEntity(
+                id = raw.id.coerceAtLeast(0L),
+                amount = raw.amount.coerceAtLeast(0L),
+                epochDay = if (raw.epochDay > 0L) raw.epochDay else fallbackDay,
+                createdAtMillis = if (raw.createdAtMillis > 0L) raw.createdAtMillis else now
             )
         }
     }

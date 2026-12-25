@@ -12,6 +12,7 @@ import com.flowtechai.app.data.db.FamilyOwnerEntity
 import com.flowtechai.app.data.db.QuickProfitEntity
 import com.flowtechai.app.data.db.ReplacementLogEntity
 import com.flowtechai.app.data.db.VpnSaleEntity
+import com.flowtechai.app.domain.DailyLedgerEntry
 import com.flowtechai.app.domain.DailyLedgerSummary
 import com.flowtechai.app.domain.DailyTrendPoint
 import com.flowtechai.app.domain.FinanceEngine
@@ -47,6 +48,13 @@ data class DashboardOrderItem(
     val isRefunded: Boolean = false,
     val invoiceCode: String = "",
     val quickProfitEntity: QuickProfitEntity? = null
+)
+
+data class PaginatedLedgerSlice(
+    val items: List<DailyLedgerEntry>,
+    val currentPage: Int,
+    val totalPages: Int,
+    val totalEntries: Int
 )
 
 data class DashboardUiState(
@@ -88,6 +96,11 @@ data class DashboardUiState(
         netDayIncome = 0L,
         entries = emptyList()
     ),
+    val paginatedLedgerEntries: List<DailyLedgerEntry> = emptyList(),
+    val ledgerCurrentPage: Int = 1,
+    val ledgerTotalPages: Int = 1,
+    val ledgerPageSize: Int = DashboardViewModel.LEDGER_PAGE_SIZE,
+    val ledgerTotalEntries: Int = 0,
     val trendPoints: List<DailyTrendPoint> = emptyList(),
     // بخش سفارش‌ها (مرتب‌سازی نزولی + فیلتر + صفحه‌بندی)
     val orderSearchQuery: String = "",
@@ -119,7 +132,8 @@ private data class SalesAndExpensesSnapshot(
 private data class DashboardControls(
     val filter: TimeRangeFilter,
     val ledgerDay: Long,
-    val today: Long
+    val today: Long,
+    val ledgerPage: Int
 )
 
 private data class OrderControls(
@@ -132,6 +146,7 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(TimeRangeFilter.ALL_TIME)
     private val selectedLedgerEpochDay = MutableStateFlow<Long?>(null)
+    private val ledgerPage = MutableStateFlow(1)
 
     private val orderSearchQuery = MutableStateFlow("")
     private val selectedOrderCategory = MutableStateFlow(OrderCategory.ALL)
@@ -139,6 +154,7 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
 
     private var lastKnownTotalOrders = -1
     private var lastKnownLatestOrderId: String? = null
+    private var lastLedgerEpochDay: Long? = null
 
     private val familyFlow = combine(
         db.familyDao().observeAllOwners(),
@@ -160,12 +176,14 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
     private val controlsFlow = combine(
         selectedFilter,
         selectedLedgerEpochDay,
-        DateClock.todayEpochDay
-    ) { filter, customLedgerDay, today ->
+        DateClock.todayEpochDay,
+        ledgerPage
+    ) { filter, customLedgerDay, today, currentLedgerPage ->
         DashboardControls(
             filter = filter,
             ledgerDay = customLedgerDay ?: today,
-            today = today
+            today = today,
+            ledgerPage = currentLedgerPage
         )
     }
 
@@ -206,6 +224,15 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
             customSales = salesExp.customSales,
             expenses = salesExp.expenses,
             quickProfits = salesExp.quickProfits
+        )
+
+        val ledgerDayChanged = lastLedgerEpochDay != null && lastLedgerEpochDay != controls.ledgerDay
+        lastLedgerEpochDay = controls.ledgerDay
+        val targetLedgerPage = if (ledgerDayChanged) 1 else controls.ledgerPage
+        val ledgerSlice = paginateLedgerEntries(
+            entries = ledger.entries,
+            requestedPage = targetLedgerPage,
+            pageSize = LEDGER_PAGE_SIZE
         )
 
         val trend = FinanceEngine.computeDailyTrend(
@@ -337,12 +364,9 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
         val totalFiltered = filteredOrders.size
         val totalPages = ((totalFiltered + ORDERS_PAGE_SIZE - 1) / ORDERS_PAGE_SIZE).coerceAtLeast(1)
         val resolvedPage = if (isNewOrderAdded) {
-            if (orderControls.page != 1) ordersPage.value = 1
             1
         } else {
-            val clamped = orderControls.page.coerceIn(1, totalPages)
-            if (clamped != orderControls.page) ordersPage.value = clamped
-            clamped
+            orderControls.page.coerceIn(1, totalPages)
         }
         val paginated = filteredOrders
             .drop((resolvedPage - 1) * ORDERS_PAGE_SIZE)
@@ -354,6 +378,11 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
             selectedLedgerEpochDay = controls.ledgerDay,
             periodSummary = summary,
             dailyLedger = ledger,
+            paginatedLedgerEntries = ledgerSlice.items,
+            ledgerCurrentPage = ledgerSlice.currentPage,
+            ledgerTotalPages = ledgerSlice.totalPages,
+            ledgerPageSize = LEDGER_PAGE_SIZE,
+            ledgerTotalEntries = ledgerSlice.totalEntries,
             trendPoints = trend,
             orderSearchQuery = orderControls.query,
             selectedOrderCategory = orderControls.category,
@@ -376,11 +405,13 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
     fun selectTimeRange(filter: TimeRangeFilter) {
         selectedFilter.value = filter
         ordersPage.value = 1
+        ledgerPage.value = 1
     }
 
     fun selectLedgerDay(epochDay: Long) {
         val today = DateClock.todayEpochDay.value
         selectedLedgerEpochDay.value = if (epochDay == today) null else epochDay
+        ledgerPage.value = 1
     }
 
     fun stepLedgerDay(deltaDays: Long) {
@@ -390,16 +421,23 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
 
     fun resetLedgerToToday() {
         selectedLedgerEpochDay.value = null
+        ledgerPage.value = 1
+    }
+
+    fun setLedgerPage(page: Int) {
+        ledgerPage.value = page.coerceAtLeast(1)
     }
 
     fun updateOrderSearchQuery(query: String) {
         orderSearchQuery.value = query
         ordersPage.value = 1
+        ledgerPage.value = 1
     }
 
     fun selectOrderCategory(category: OrderCategory) {
         selectedOrderCategory.value = category
         ordersPage.value = 1
+        ledgerPage.value = 1
     }
 
     fun setOrdersPage(page: Int) {
@@ -436,5 +474,26 @@ class DashboardViewModel(private val db: AppDatabase) : ViewModel() {
 
     companion object {
         const val ORDERS_PAGE_SIZE = 10
+        const val LEDGER_PAGE_SIZE = 7
+
+        fun paginateLedgerEntries(
+            entries: List<DailyLedgerEntry>,
+            requestedPage: Int,
+            pageSize: Int = LEDGER_PAGE_SIZE
+        ): PaginatedLedgerSlice {
+            val safePageSize = pageSize.coerceAtLeast(1)
+            val totalEntries = entries.size
+            val totalPages = if (totalEntries == 0) 1 else ((totalEntries + safePageSize - 1) / safePageSize)
+            val safePage = requestedPage.coerceIn(1, totalPages)
+            val startIndex = ((safePage - 1) * safePageSize).coerceIn(0, totalEntries)
+            val endIndex = (startIndex + safePageSize).coerceAtMost(totalEntries)
+            val slice = if (startIndex < endIndex) entries.subList(startIndex, endIndex) else emptyList()
+            return PaginatedLedgerSlice(
+                items = slice,
+                currentPage = safePage,
+                totalPages = totalPages,
+                totalEntries = totalEntries
+            )
+        }
     }
 }

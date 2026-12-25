@@ -49,7 +49,10 @@ import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.SwitchUncheckedThumb
+import com.flowtechai.app.ui.theme.SwitchUncheckedTrack
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
 import com.flowtechai.app.util.JalaliCalendar
@@ -209,8 +212,11 @@ fun AddOrEditVpnPlanDialog(
                     }
                 },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AccentBlue
+                    checkedThumbColor = OnGradient,
+                    checkedTrackColor = AccentBlue,
+                    uncheckedThumbColor = SwitchUncheckedThumb,
+                    uncheckedTrackColor = SwitchUncheckedTrack,
+                    uncheckedBorderColor = GlassBorder
                 )
             )
         }
@@ -257,7 +263,7 @@ fun AddOrEditVpnPlanDialog(
                     } else 0
                     onSave(name, parsedVolume, parsedPrice, parsedProfit, dur, hasWarranty, warDays)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = OnGradient),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(if (existing == null) "افزودن پلن" else "ذخیره پلن", fontWeight = FontWeight.Bold)
@@ -381,7 +387,7 @@ fun AddOrEditVpnSaleDialog(
                                 text = "${JalaliCalendar.toPersianDigits(plan.volumeGb.toString())} گیگ",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSel) Color.White else TextPrimary
+                                color = if (isSel) OnGradient else TextPrimary
                             )
                         }
                     }
@@ -488,8 +494,11 @@ fun AddOrEditVpnSaleDialog(
                     }
                 },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AccentBlue
+                    checkedThumbColor = OnGradient,
+                    checkedTrackColor = AccentBlue,
+                    uncheckedThumbColor = SwitchUncheckedThumb,
+                    uncheckedTrackColor = SwitchUncheckedTrack,
+                    uncheckedBorderColor = GlassBorder
                 )
             )
         }

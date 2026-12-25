@@ -88,8 +88,11 @@ import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.FlowTrack
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.IsDarkTheme
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.SurfaceInset
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -165,11 +168,30 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(
-                        text = "Flowtechai",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = TextPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Flowtechai",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextPrimary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(AccentBlue.copy(alpha = 0.14f))
+                                .border(1.dp, AccentBlue.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "v1.1.2",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AccentBlue
+                            )
+                        }
+                    }
                     Text(
                         text = "$todayWeekday، ${todayJalali.formatReadable()}",
                         style = MaterialTheme.typography.labelMedium,
@@ -205,7 +227,7 @@ fun DashboardScreen(
                     ) {
                         Text(
                             text = "@flowtechai",
-                            color = Color.White,
+                            color = OnGradient,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -373,15 +395,20 @@ fun DashboardScreen(
             )
         }
 
-        // ۷. دفتر روزانه شمسی (Daily Ledger) با قابلیت انتخاب روزهای گذشته
+        // ۷. دفتر روزانه شمسی (Daily Ledger) با قابلیت انتخاب روزهای گذشته و صفحه‌بندی (۷ مورد در صفحه)
         item {
             DailyLedgerCard(
                 ledger = state.dailyLedger,
+                paginatedEntries = state.paginatedLedgerEntries,
+                currentPage = state.ledgerCurrentPage,
+                totalPages = state.ledgerTotalPages,
+                totalEntries = state.ledgerTotalEntries,
                 todayEpochDay = state.todayEpochDay,
                 onPreviousDay = { viewModel.stepLedgerDay(-1L) },
                 onNextDay = { viewModel.stepLedgerDay(1L) },
                 onPickDate = { showDatePicker = true },
-                onJumpToday = { viewModel.resetLedgerToToday() }
+                onJumpToday = { viewModel.resetLedgerToToday() },
+                onPageChange = { viewModel.setLedgerPage(it) }
             )
         }
 
@@ -439,7 +466,7 @@ private fun TimeRangeSelector(
                     text = range.label,
                     fontSize = 12.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) Color.White else TextSecondary,
+                    color = if (isSelected) OnGradient else TextSecondary,
                     maxLines = 1
                 )
             }
@@ -485,7 +512,7 @@ private fun HeroSummaryCard(summary: PeriodFinancialSummary) {
                     Icon(
                         imageVector = Icons.Rounded.TrendingUp,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = OnGradient,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -956,8 +983,8 @@ private fun OrdersSectionCard(
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
                     cursorColor = AccentBlue,
-                    focusedContainerColor = BgDeep.copy(alpha = 0.72f),
-                    unfocusedContainerColor = BgDeep.copy(alpha = 0.55f)
+                    focusedContainerColor = SurfaceInset,
+                    unfocusedContainerColor = SurfaceInset
                 )
             )
 
@@ -986,7 +1013,7 @@ private fun OrdersSectionCard(
                             text = cat.label,
                             fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else TextSecondary
+                            color = if (isSelected) OnGradient else TextSecondary
                         )
                     }
                 }
@@ -1224,7 +1251,7 @@ private fun OrdersPaginationBar(
                                 text = JalaliCalendar.toPersianDigits(pageItem.toString()),
                                 fontSize = 12.sp,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isCurrent) Color.White else TextPrimary
+                                color = if (isCurrent) OnGradient else TextPrimary
                             )
                         }
                     }
@@ -1345,8 +1372,8 @@ private fun AddQuickProfitDialog(
                     focusedLabelColor = ProfitGreen,
                     unfocusedLabelColor = TextSecondary,
                     cursorColor = ProfitGreen,
-                    focusedContainerColor = BgDeep.copy(alpha = 0.65f),
-                    unfocusedContainerColor = BgDeep.copy(alpha = 0.45f)
+                    focusedContainerColor = SurfaceInset,
+                    unfocusedContainerColor = SurfaceInset
                 )
             )
 
@@ -1380,11 +1407,16 @@ private fun AddQuickProfitDialog(
 @Composable
 private fun DailyLedgerCard(
     ledger: DailyLedgerSummary,
+    paginatedEntries: List<DailyLedgerEntry>,
+    currentPage: Int,
+    totalPages: Int,
+    totalEntries: Int,
     todayEpochDay: Long,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onPickDate: () -> Unit,
-    onJumpToday: () -> Unit
+    onJumpToday: () -> Unit,
+    onPageChange: (Int) -> Unit
 ) {
     val jalaliDate = JalaliCalendar.epochDayToJalali(ledger.epochDay)
     val weekday = JalaliCalendar.weekdayName(ledger.epochDay)
@@ -1416,6 +1448,21 @@ private fun DailyLedgerCard(
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary
                     )
+                    if (totalEntries > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AccentBlue.copy(alpha = 0.15f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = JalaliCalendar.toPersianDigits(totalEntries.toString()),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AccentBlue
+                            )
+                        }
+                    }
                 }
 
                 if (!isToday) {
@@ -1486,7 +1533,7 @@ private fun DailyLedgerCard(
                 }
             }
 
-            // جمع درآمد و خالص این روز
+            // جمع درآمد و خالص این روز (محاسبه‌شده روی تمام تراکنش‌های روز)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1505,8 +1552,8 @@ private fun DailyLedgerCard(
                 )
             }
 
-            // لیست ریز تراکنش‌های روز انتخاب‌شده
-            if (ledger.entries.isEmpty()) {
+            // لیست ریز تراکنش‌های روز انتخاب‌شده (صفحه‌بندی‌شده: ۷ مورد در هر صفحه)
+            if (totalEntries == 0) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1523,10 +1570,125 @@ private fun DailyLedgerCard(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ledger.entries.forEach { entry ->
+                    paginatedEntries.forEach { entry ->
                         LedgerRowItem(entry = entry)
                     }
                 }
+
+                DailyLedgerPaginationBar(
+                    currentPage = currentPage,
+                    totalPages = totalPages,
+                    onPageSelected = onPageChange
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyLedgerPaginationBar(
+    currentPage: Int,
+    totalPages: Int,
+    onPageSelected: (Int) -> Unit
+) {
+    val safeTotalPages = totalPages.coerceAtLeast(1)
+    val safeCurrentPage = currentPage.coerceIn(1, safeTotalPages)
+    val hasPrev = safeCurrentPage > 1
+    val hasNext = safeCurrentPage < safeTotalPages
+    val currentFa = JalaliCalendar.toPersianDigits(safeCurrentPage.toString())
+    val totalFa = JalaliCalendar.toPersianDigits(safeTotalPages.toString())
+
+    val enabledBg = AccentBlue.copy(alpha = if (IsDarkTheme) 0.16f else 0.12f)
+    val enabledBorder = AccentBlue.copy(alpha = if (IsDarkTheme) 0.42f else 0.36f)
+    val disabledBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (IsDarkTheme) 0.45f else 0.65f)
+    val indicatorBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (IsDarkTheme) 0.65f else 0.78f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HorizontalDivider(color = FlowDivider)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // دکمه صفحه قبلی
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (hasPrev) enabledBg else disabledBg)
+                    .border(
+                        1.dp,
+                        if (hasPrev) enabledBorder else FlowDivider,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable(enabled = hasPrev) { onPageSelected(safeCurrentPage - 1) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "صفحه قبلی",
+                    tint = if (hasPrev) AccentBlue else TextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "قبلی",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hasPrev) AccentBlue else TextMuted
+                )
+            }
+
+            // نشانگر صفحه فعلی به فارسی
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(indicatorBg)
+                    .border(1.dp, GlassBorder, RoundedCornerShape(9.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "صفحه $currentFa از $totalFa",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            }
+
+            // دکمه صفحه بعدی
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (hasNext) enabledBg else disabledBg)
+                    .border(
+                        1.dp,
+                        if (hasNext) enabledBorder else FlowDivider,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable(enabled = hasNext) { onPageSelected(safeCurrentPage + 1) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "بعدی",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hasNext) AccentBlue else TextMuted
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "صفحه بعدی",
+                    tint = if (hasNext) AccentBlue else TextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

@@ -66,7 +66,9 @@ import com.flowtechai.app.ui.theme.FlowAccentBrush
 import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.SurfaceInset
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -299,7 +301,7 @@ fun VpnScreen(
                             text = label,
                             fontSize = 11.sp,
                             fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSel) Color.White else TextSecondary,
+                            color = if (isSel) OnGradient else TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -333,8 +335,8 @@ fun VpnScreen(
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
                         cursorColor = AccentPurple,
-                        focusedContainerColor = BgDeep.copy(alpha = 0.72f),
-                        unfocusedContainerColor = BgDeep.copy(alpha = 0.55f)
+                        focusedContainerColor = SurfaceInset,
+                        unfocusedContainerColor = SurfaceInset
                     )
                 )
             }
@@ -373,7 +375,7 @@ fun VpnScreen(
                 Button(
                     onClick = { showPlanDialog = true },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = OnGradient),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))

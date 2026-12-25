@@ -1,5 +1,6 @@
 package com.flowtechai.app.data.db
 
+import androidx.annotation.Keep
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
@@ -8,6 +9,7 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+@Keep
 @Dao
 interface FamilyDao {
     @Query("SELECT * FROM family_owners ORDER BY isActive DESC, id DESC")
@@ -68,6 +70,7 @@ interface FamilyDao {
     suspend fun clearOwners()
 }
 
+@Keep
 @Dao
 interface VpnDao {
     @Query("SELECT * FROM vpn_plans WHERE isActive = 1 ORDER BY volumeGb ASC")
@@ -119,6 +122,7 @@ interface VpnDao {
     suspend fun clearPlans()
 }
 
+@Keep
 @Dao
 interface CustomProductDao {
     @Query("SELECT * FROM custom_products WHERE isActive = 1 ORDER BY id DESC")
@@ -167,6 +171,7 @@ interface CustomProductDao {
     suspend fun clearProducts()
 }
 
+@Keep
 @Dao
 interface ExpenseDao {
     @Query("SELECT * FROM expenses ORDER BY epochDay DESC, createdAtMillis DESC, id DESC")
@@ -191,6 +196,7 @@ interface ExpenseDao {
     suspend fun clearExpenses()
 }
 
+@Keep
 @Dao
 interface QuickProfitDao {
     @Query("SELECT * FROM quick_profits ORDER BY epochDay DESC, createdAtMillis DESC, id DESC")

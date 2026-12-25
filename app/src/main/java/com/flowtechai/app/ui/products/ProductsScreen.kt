@@ -70,7 +70,9 @@ import com.flowtechai.app.ui.theme.FlowAccentBrush
 import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.SurfaceInset
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -254,7 +256,7 @@ fun ProductsScreen(
                 when (subTab) {
                     2 -> Button(
                         onClick = { showExpenseDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = DangerRose, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = DangerRose, contentColor = OnGradient),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -346,7 +348,7 @@ fun ProductsScreen(
                             text = label,
                             fontSize = 11.sp,
                             fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSel) Color.White else TextSecondary,
+                            color = if (isSel) OnGradient else TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -411,8 +413,8 @@ fun ProductsScreen(
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
                             cursorColor = ProfitGreen,
-                            focusedContainerColor = BgDeep.copy(alpha = 0.72f),
-                            unfocusedContainerColor = BgDeep.copy(alpha = 0.55f)
+                            focusedContainerColor = SurfaceInset,
+                            unfocusedContainerColor = SurfaceInset
                         )
                     )
                 }
@@ -506,7 +508,7 @@ fun ProductsScreen(
                     Button(
                         onClick = { showExpenseDialog = true },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = DangerRose, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = DangerRose, contentColor = OnGradient),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))

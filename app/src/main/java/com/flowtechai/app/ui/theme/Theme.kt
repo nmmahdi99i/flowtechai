@@ -1,11 +1,13 @@
 package com.flowtechai.app.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
@@ -16,32 +18,64 @@ import androidx.compose.ui.unit.sp
 
 private val FlowtechDarkColorScheme = darkColorScheme(
     primary = DarkFlowColors.accentBlue,
+    onPrimary = DarkFlowColors.onAccent,
+    primaryContainer = DarkFlowColors.bgCardHighlight,
+    onPrimaryContainer = DarkFlowColors.textPrimary,
     secondary = DarkFlowColors.accentPurple,
+    onSecondary = DarkFlowColors.onGradient,
+    secondaryContainer = DarkFlowColors.bgCard,
+    onSecondaryContainer = DarkFlowColors.textPrimary,
     tertiary = DarkFlowColors.accentIndigo,
+    onTertiary = DarkFlowColors.onGradient,
     background = DarkFlowColors.bgDeep,
-    surface = DarkFlowColors.bgSurface,
-    surfaceVariant = DarkFlowColors.bgCard,
-    onPrimary = DarkFlowColors.bgDeep,
-    onSecondary = DarkFlowColors.textPrimary,
     onBackground = DarkFlowColors.textPrimary,
+    surface = DarkFlowColors.bgSurface,
     onSurface = DarkFlowColors.textPrimary,
+    surfaceVariant = DarkFlowColors.bgCard,
     onSurfaceVariant = DarkFlowColors.textSecondary,
-    error = DarkFlowColors.dangerRose
+    surfaceContainerLowest = DarkFlowColors.bgDeep,
+    surfaceContainerLow = DarkFlowColors.bgSurface,
+    surfaceContainer = DarkFlowColors.bgSurface,
+    surfaceContainerHigh = DarkFlowColors.bgCard,
+    surfaceContainerHighest = DarkFlowColors.bgCardHighlight,
+    outline = DarkFlowColors.glassBorderBright,
+    outlineVariant = DarkFlowColors.glassBorder,
+    inverseSurface = Color(0xFFF8FAFC),
+    inverseOnSurface = Color(0xFF0F172A),
+    scrim = Color(0xFF000000),
+    error = DarkFlowColors.dangerRose,
+    onError = DarkFlowColors.onGradient
 )
 
 private val FlowtechLightColorScheme = lightColorScheme(
     primary = LightFlowColors.accentBlue,
+    onPrimary = LightFlowColors.onAccent,
+    primaryContainer = LightFlowColors.bgCardHighlight,
+    onPrimaryContainer = LightFlowColors.textPrimary,
     secondary = LightFlowColors.accentPurple,
+    onSecondary = LightFlowColors.onGradient,
+    secondaryContainer = LightFlowColors.bgCard,
+    onSecondaryContainer = LightFlowColors.textPrimary,
     tertiary = LightFlowColors.accentIndigo,
+    onTertiary = LightFlowColors.onGradient,
     background = LightFlowColors.bgDeep,
-    surface = LightFlowColors.bgSurface,
-    surfaceVariant = LightFlowColors.bgCard,
-    onPrimary = Color.White,
-    onSecondary = Color.White,
     onBackground = LightFlowColors.textPrimary,
+    surface = LightFlowColors.bgSurface,
     onSurface = LightFlowColors.textPrimary,
+    surfaceVariant = LightFlowColors.bgCard,
     onSurfaceVariant = LightFlowColors.textSecondary,
-    error = LightFlowColors.dangerRose
+    surfaceContainerLowest = LightFlowColors.bgSurface,
+    surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainer = LightFlowColors.bgSurface,
+    surfaceContainerHigh = LightFlowColors.surfaceInset,
+    surfaceContainerHighest = LightFlowColors.bgCard,
+    outline = LightFlowColors.glassBorderBright,
+    outlineVariant = LightFlowColors.glassBorder,
+    inverseSurface = Color(0xFF0F172A),
+    inverseOnSurface = Color(0xFFF8FAFC),
+    scrim = Color(0xFF0F172A),
+    error = LightFlowColors.dangerRose,
+    onError = LightFlowColors.onGradient
 )
 
 val FlowFontFamily: FontFamily = FontFamily.SansSerif
@@ -91,11 +125,13 @@ fun FlowtechaiTheme(
 ) {
     val flowColors = if (darkTheme) DarkFlowColors else LightFlowColors
     val colorScheme = if (darkTheme) FlowtechDarkColorScheme else FlowtechLightColorScheme
-    val typography = buildFlowtechTypography(flowColors)
+    val typography = remember(flowColors) { buildFlowtechTypography(flowColors) }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl,
-        LocalFlowColors provides flowColors
+        LocalFlowColors provides flowColors,
+        LocalIsDarkTheme provides darkTheme,
+        LocalContentColor provides flowColors.textPrimary
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

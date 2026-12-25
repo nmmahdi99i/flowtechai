@@ -73,7 +73,10 @@ import com.flowtechai.app.ui.theme.FlowGlassCard
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.SwitchUncheckedThumb
+import com.flowtechai.app.ui.theme.SwitchUncheckedTrack
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -182,7 +185,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "@flowtechai",
-                        color = Color.White,
+                        color = OnGradient,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -242,8 +245,11 @@ fun SettingsScreen(
                         checked = !isDarkMode,
                         onCheckedChange = { onToggleTheme() },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = AccentBlue
+                            checkedThumbColor = OnGradient,
+                            checkedTrackColor = AccentBlue,
+                            uncheckedThumbColor = SwitchUncheckedThumb,
+                            uncheckedTrackColor = SwitchUncheckedTrack,
+                            uncheckedBorderColor = GlassBorder
                         )
                     )
                 }
@@ -369,7 +375,7 @@ fun SettingsScreen(
                     Button(
                         onClick = { showManualInvoiceDialog = true },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = OnGradient),
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(vertical = 11.dp)
                     ) {
@@ -422,7 +428,7 @@ fun SettingsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Flowtechai Ledger v1.0.0 • واحد پول: تومان • @flowtechai",
+                    text = "Flowtechai Ledger v1.1.2 • واحد پول: تومان • @flowtechai",
                     fontSize = 11.sp,
                     color = TextMuted
                 )

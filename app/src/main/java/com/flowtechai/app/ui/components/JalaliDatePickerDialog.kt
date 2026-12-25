@@ -45,6 +45,7 @@ import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.BgSurface
 import com.flowtechai.app.ui.theme.FlowAccentBrush
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -240,7 +241,7 @@ fun JalaliDatePickerDialog(
                                         text = JalaliCalendar.toPersianDigits(dayNum.toString()),
                                         fontSize = 13.sp,
                                         fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) Color.White else TextPrimary
+                                        color = if (isSelected) OnGradient else TextPrimary
                                     )
                                 }
                             } else {
@@ -266,7 +267,7 @@ fun JalaliDatePickerDialog(
                     onClick = { onDateSelected(selectedEpoch) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AccentPurple,
-                        contentColor = Color.White
+                        contentColor = OnGradient
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {

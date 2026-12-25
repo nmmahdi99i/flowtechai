@@ -1,7 +1,7 @@
 <resources>
-    <style name="Theme.Flowtechai" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#070B19</item>
-        <item name="android:statusBarColor">#070B19</item>
-        <item name="android:navigationBarColor">#0B1124</item>
+    <style name="Theme.Flowtechai" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F8FAFC</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

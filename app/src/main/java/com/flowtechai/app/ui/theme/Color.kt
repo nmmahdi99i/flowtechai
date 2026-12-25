@@ -13,6 +13,7 @@ data class FlowColorPalette(
     val bgSurface: Color,
     val bgCard: Color,
     val bgCardHighlight: Color,
+    val surfaceInset: Color,
     val bgGradientTop: Color,
     val bgGradientMid: Color,
     val bgGradientBottom: Color,
@@ -35,7 +36,19 @@ data class FlowColorPalette(
     val divider: Color,
     val track: Color,
     val onAccent: Color,
-    val shadowColor: Color
+    val onGradient: Color,
+    val switchUncheckedTrack: Color,
+    val switchUncheckedThumb: Color,
+    val shadowColor: Color,
+    val limitBadgeBg: Color,
+    val limitBadgeBorder: Color,
+    val limitBadgeText: Color,
+    val retestBadgeBg: Color,
+    val retestBadgeBorder: Color,
+    val retestBadgeText: Color,
+    val successChipBg: Color,
+    val successChipBorder: Color,
+    val successChipText: Color
 )
 
 val DarkFlowColors = FlowColorPalette(
@@ -44,13 +57,14 @@ val DarkFlowColors = FlowColorPalette(
     bgSurface = Color(0xFF0F162D),
     bgCard = Color(0xFF151E3C),
     bgCardHighlight = Color(0xFF1E2952),
+    surfaceInset = Color(0x99070B19),
     bgGradientTop = Color(0xFF070B19),
     bgGradientMid = Color(0xFF0E1330),
     bgGradientBottom = Color(0xFF090D1F),
-    cardBgStart = Color(0xB8141D3B),
-    cardBgEnd = Color(0xB8111630),
-    cardHighlightStart = Color(0xCC1E2654),
-    cardHighlightEnd = Color(0xCC261B4D),
+    cardBgStart = Color(0xCC141D3B),
+    cardBgEnd = Color(0xCC111630),
+    cardHighlightStart = Color(0xD91E2654),
+    cardHighlightEnd = Color(0xD9261B4D),
     accentBlue = Color(0xFF38BDF8),
     accentIndigo = Color(0xFF6366F1),
     accentPurple = Color(0xFFA855F7),
@@ -63,49 +77,76 @@ val DarkFlowColors = FlowColorPalette(
     textMuted = Color(0xFF64748B),
     glassBorder = Color(0x336366F1),
     glassBorderBright = Color(0x5538BDF8),
-    divider = Color(0x14FFFFFF),
-    track = Color(0x14FFFFFF),
+    divider = Color(0x1AFFFFFF),
+    track = Color(0x1AFFFFFF),
     onAccent = Color(0xFF070B19),
-    shadowColor = Color.Transparent
+    onGradient = Color(0xFFFFFFFF),
+    switchUncheckedTrack = Color(0xFF1E293B),
+    switchUncheckedThumb = Color(0xFF94A3B8),
+    shadowColor = Color.Transparent,
+    limitBadgeBg = Color(0x2EF59E0B),
+    limitBadgeBorder = Color(0x70F59E0B),
+    limitBadgeText = Color(0xFFFBBF24),
+    retestBadgeBg = Color(0x2E22D3EE),
+    retestBadgeBorder = Color(0x7522D3EE),
+    retestBadgeText = Color(0xFF67E8F9),
+    successChipBg = Color(0x2E10B981),
+    successChipBorder = Color(0x6B10B981),
+    successChipText = Color(0xFF34D399)
 )
 
 val LightFlowColors = FlowColorPalette(
     isDark = false,
-    bgDeep = Color(0xFFF1F5F9),
+    bgDeep = Color(0xFFEAF0F7),
     bgSurface = Color(0xFFFFFFFF),
-    bgCard = Color(0xFFE2E8F0),
+    bgCard = Color(0xFFDCE4EE),
     bgCardHighlight = Color(0xFFE0E7FF),
+    surfaceInset = Color(0xFFF1F5F9),
     bgGradientTop = Color(0xFFF8FAFC),
     bgGradientMid = Color(0xFFEEF2FF),
-    bgGradientBottom = Color(0xFFF1F5F9),
-    cardBgStart = Color(0xFAFFFFFF),
-    cardBgEnd = Color(0xF5F8FAFC),
-    cardHighlightStart = Color(0xFAEEF2FF),
-    cardHighlightEnd = Color(0xFAF5F3FF),
+    bgGradientBottom = Color(0xFFE2E8F0),
+    cardBgStart = Color(0xFFFFFFFF),
+    cardBgEnd = Color(0xFFF8FAFC),
+    cardHighlightStart = Color(0xFFF3F6FF),
+    cardHighlightEnd = Color(0xFFF5F3FF),
     accentBlue = Color(0xFF0284C7),
     accentIndigo = Color(0xFF4F46E5),
     accentPurple = Color(0xFF9333EA),
-    accentCyan = Color(0xFF0891B2),
+    accentCyan = Color(0xFF0E7490),
     profitGreen = Color(0xFF059669),
     warningAmber = Color(0xFFD97706),
     dangerRose = Color(0xFFE11D48),
     textPrimary = Color(0xFF0F172A),
-    textSecondary = Color(0xFF475569),
+    textSecondary = Color(0xFF334155),
     textMuted = Color(0xFF64748B),
-    glassBorder = Color(0x284F46E5),
-    glassBorderBright = Color(0x660284C7),
-    divider = Color(0x140F172A),
-    track = Color(0x140F172A),
+    glassBorder = Color(0x384F46E5),
+    glassBorderBright = Color(0x700284C7),
+    divider = Color(0x1F0F172A),
+    track = Color(0x1F0F172A),
     onAccent = Color(0xFFFFFFFF),
-    shadowColor = Color(0x140F172A)
+    onGradient = Color(0xFFFFFFFF),
+    switchUncheckedTrack = Color(0xFFCBD5E1),
+    switchUncheckedThumb = Color(0xFFFFFFFF),
+    shadowColor = Color(0x1A0F172A),
+    limitBadgeBg = Color(0xFFFEF3C7),
+    limitBadgeBorder = Color(0xFFF59E0B),
+    limitBadgeText = Color(0xFF92400E),
+    retestBadgeBg = Color(0xFFCFFAFE),
+    retestBadgeBorder = Color(0xFF06B6D4),
+    retestBadgeText = Color(0xFF155E75),
+    successChipBg = Color(0xFFD1FAE5),
+    successChipBorder = Color(0xFF10B981),
+    successChipText = Color(0xFF065F46)
 )
 
 val LocalFlowColors = staticCompositionLocalOf { DarkFlowColors }
+val LocalIsDarkTheme = staticCompositionLocalOf { true }
 
 val BgDeep: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.bgDeep
 val BgSurface: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.bgSurface
 val BgCard: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.bgCard
 val BgCardHighlight: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.bgCardHighlight
+val SurfaceInset: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.surfaceInset
 
 val AccentBlue: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.accentBlue
 val AccentIndigo: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.accentIndigo
@@ -126,4 +167,19 @@ val GlassBorderBright: Color @Composable @ReadOnlyComposable get() = LocalFlowCo
 val FlowDivider: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.divider
 val FlowTrack: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.track
 val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.onAccent
-val IsDarkTheme: Boolean @Composable @ReadOnlyComposable get() = LocalFlowColors.current.isDark
+val OnGradient: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.onGradient
+val SwitchUncheckedTrack: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.switchUncheckedTrack
+val SwitchUncheckedThumb: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.switchUncheckedThumb
+val IsDarkTheme: Boolean @Composable @ReadOnlyComposable get() = LocalIsDarkTheme.current
+
+val LimitBadgeBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.limitBadgeBg
+val LimitBadgeBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.limitBadgeBorder
+val LimitBadgeText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.limitBadgeText
+
+val RetestBadgeBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.retestBadgeBg
+val RetestBadgeBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.retestBadgeBorder
+val RetestBadgeText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.retestBadgeText
+
+val SuccessChipBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.successChipBg
+val SuccessChipBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.successChipBorder
+val SuccessChipText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.successChipText

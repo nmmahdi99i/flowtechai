@@ -3,6 +3,8 @@ package com.flowtechai.app
 import android.app.Application
 import com.flowtechai.app.data.db.AppDatabase
 import com.flowtechai.app.data.db.VpnPlanEntity
+import com.flowtechai.app.ui.theme.ThemePreferences
+import com.flowtechai.app.util.CrashLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +19,8 @@ class FlowtechApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLogger.install(this)
+        ThemePreferences.init(this)
         database = AppDatabase.getInstance(this)
         seedDefaultVpnPlansIfEmpty()
     }

@@ -111,9 +111,12 @@ fun DailyTrendLineChart(
                 Offset(x, y)
             }
 
+            val firstCoord = coords.firstOrNull() ?: return@Canvas
+            val lastCoord = coords.lastOrNull() ?: return@Canvas
+
             // مسیر منحنی نرم (Cubic Bezier)
             val linePath = Path().apply {
-                moveTo(coords.first().x, coords.first().y)
+                moveTo(firstCoord.x, firstCoord.y)
                 for (i in 1 until coords.size) {
                     val prev = coords[i - 1]
                     val curr = coords[i]
@@ -125,8 +128,8 @@ fun DailyTrendLineChart(
             // پر کردن گرادینت زیر نمودار
             val fillPath = Path().apply {
                 addPath(linePath)
-                lineTo(coords.last().x, padTop + usableH)
-                lineTo(coords.first().x, padTop + usableH)
+                lineTo(lastCoord.x, padTop + usableH)
+                lineTo(firstCoord.x, padTop + usableH)
                 close()
             }
 

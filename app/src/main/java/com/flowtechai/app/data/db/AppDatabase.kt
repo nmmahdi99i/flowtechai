@@ -1,12 +1,14 @@
 package com.flowtechai.app.data.db
 
 import android.content.Context
+import androidx.annotation.Keep
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+@Keep
 @Database(
     entities = [
         FamilyOwnerEntity::class,
@@ -19,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseEntity::class,
         QuickProfitEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,18 +35,38 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        private fun addColumnIfMissing(
+            db: SupportSQLiteDatabase,
+            table: String,
+            column: String,
+            definition: String
+        ) {
+            val existing = mutableSetOf<String>()
+            db.query("PRAGMA table_info(`$table`)").use { cursor ->
+                val nameIdx = cursor.getColumnIndex("name")
+                if (nameIdx >= 0) {
+                    while (cursor.moveToNext()) {
+                        existing.add(cursor.getString(nameIdx))
+                    }
+                }
+            }
+            if (column !in existing) {
+                db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $definition")
+            }
+        }
+
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE family_members ADD COLUMN isWithoutWarranty INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE family_members ADD COLUMN warrantyDays INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE vpn_plans ADD COLUMN isWithoutWarranty INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE vpn_plans ADD COLUMN defaultWarrantyDays INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE vpn_sales ADD COLUMN isWithoutWarranty INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE vpn_sales ADD COLUMN warrantyDays INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE custom_products ADD COLUMN isWithoutWarranty INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE custom_products ADD COLUMN defaultWarrantyDays INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE custom_sales ADD COLUMN isWithoutWarranty INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE custom_sales ADD COLUMN warrantyDays INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "family_members", "isWithoutWarranty", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "family_members", "warrantyDays", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "vpn_plans", "isWithoutWarranty", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "vpn_plans", "defaultWarrantyDays", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "vpn_sales", "isWithoutWarranty", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "vpn_sales", "warrantyDays", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "custom_products", "isWithoutWarranty", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "custom_products", "defaultWarrantyDays", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "custom_sales", "isWithoutWarranty", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "custom_sales", "warrantyDays", "INTEGER NOT NULL DEFAULT 0")
             }
         }
 
@@ -64,6 +86,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val existingColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`family_owners`)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    if (nameIdx >= 0) {
+                        while (cursor.moveToNext()) {
+                            existingColumns.add(cursor.getString(nameIdx))
+                        }
+                    }
+                }
+                if ("isLimited" !in existingColumns) {
+                    db.execSQL("ALTER TABLE `family_owners` ADD COLUMN `isLimited` INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("limitDurationDays" !in existingColumns) {
+                    db.execSQL("ALTER TABLE `family_owners` ADD COLUMN `limitDurationDays` INTEGER NOT NULL DEFAULT 30")
+                }
+                if ("limitEndTimestamp" !in existingColumns) {
+                    db.execSQL("ALTER TABLE `family_owners` ADD COLUMN `limitEndTimestamp` INTEGER")
+                }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -71,7 +116,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "flowtechai_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

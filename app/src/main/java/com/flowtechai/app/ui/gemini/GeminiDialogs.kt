@@ -16,12 +16,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -66,8 +70,20 @@ import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.FlowDivider
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.GlassBorderBright
+import com.flowtechai.app.ui.theme.IsDarkTheme
+import com.flowtechai.app.ui.theme.LimitBadgeBg
+import com.flowtechai.app.ui.theme.LimitBadgeBorder
+import com.flowtechai.app.ui.theme.LimitBadgeText
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.RetestBadgeBg
+import com.flowtechai.app.ui.theme.RetestBadgeBorder
+import com.flowtechai.app.ui.theme.RetestBadgeText
+import com.flowtechai.app.ui.theme.SuccessChipBg
+import com.flowtechai.app.ui.theme.SuccessChipText
+import com.flowtechai.app.ui.theme.SwitchUncheckedThumb
+import com.flowtechai.app.ui.theme.SwitchUncheckedTrack
 import com.flowtechai.app.ui.theme.TextMuted
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -124,7 +140,9 @@ fun AddOrEditOwnerDialog(
         maxSlots: Int,
         createdEpochDay: Long,
         isActive: Boolean,
-        notes: String
+        notes: String,
+        isLimited: Boolean,
+        limitDurationDays: Int
     ) -> Unit
 ) {
     var email by remember { mutableStateOf(existing?.ownerEmail ?: "") }
@@ -133,6 +151,10 @@ fun AddOrEditOwnerDialog(
     var maxSlotsText by remember { mutableStateOf((existing?.maxSlots ?: 5).toString()) }
     var createdEpochDay by remember { mutableLongStateOf(existing?.createdEpochDay ?: JalaliCalendar.todayEpochDay()) }
     var isActive by remember { mutableStateOf(existing?.isActive ?: true) }
+    var isLimited by remember { mutableStateOf(existing?.isLimited ?: false) }
+    var limitDaysText by remember {
+        mutableStateOf((existing?.limitDurationDays?.takeIf { it > 0 } ?: 30).toString())
+    }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -209,11 +231,84 @@ fun AddOrEditOwnerDialog(
                     checked = isActive,
                     onCheckedChange = { isActive = it },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = AccentBlue
+                        checkedThumbColor = OnGradient,
+                        checkedTrackColor = AccentBlue,
+                        uncheckedThumbColor = SwitchUncheckedThumb,
+                        uncheckedTrackColor = SwitchUncheckedTrack,
+                        uncheckedBorderColor = GlassBorder
                     )
                 )
             }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isLimited) LimitBadgeBg else BgDeep.copy(alpha = 0.55f))
+                .border(
+                    1.dp,
+                    if (isLimited) LimitBadgeBorder else GlassBorder,
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = "لیمیت شده (عدم امکان دعوت عضو جدید)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isLimited) LimitBadgeText else TextPrimary
+                )
+                Text(
+                    text = "تاثیری بر درآمد، سود یا اعضای فعلی ندارد",
+                    fontSize = 10.sp,
+                    color = TextMuted
+                )
+            }
+            Switch(
+                checked = isLimited,
+                onCheckedChange = { checked ->
+                    isLimited = checked
+                    if (checked && limitDaysText.isBlank()) {
+                        limitDaysText = FamilyOwnerEntity.DEFAULT_LIMIT_DAYS.toString()
+                    }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = OnGradient,
+                    checkedTrackColor = WarningAmber,
+                    uncheckedThumbColor = SwitchUncheckedThumb,
+                    uncheckedTrackColor = SwitchUncheckedTrack,
+                    uncheckedBorderColor = GlassBorder
+                )
+            )
+        }
+
+        if (isLimited) {
+            val parsedLimitDays = JalaliCalendar.toEnglishDigits(limitDaysText)
+                .filter { it.isDigit() }
+                .take(4)
+                .toIntOrNull()
+                ?.takeIf { it in 1..FamilyOwnerEntity.MAX_LIMIT_DAYS }
+            val previewEndText = parsedLimitDays?.let { days ->
+                runCatching {
+                    JalaliCalendar.epochDayToJalali(JalaliCalendar.todayEpochDay() + days.toLong()).formatReadable()
+                }.getOrNull()
+            }
+            FlowTextField(
+                value = limitDaysText,
+                onValueChange = { raw ->
+                    limitDaysText = raw
+                        .filter { ch -> ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩' }
+                        .take(4)
+                },
+                label = "مدت لیمیت (روز)",
+                placeholder = "30",
+                keyboardType = KeyboardType.Number,
+                supportingText = previewEndText?.let { "تاریخ پایان شمارش: $it" }
+            )
         }
 
         FlowTextField(
@@ -223,6 +318,12 @@ fun AddOrEditOwnerDialog(
             singleLine = false
         )
 
+        val validLimitDays = JalaliCalendar.toEnglishDigits(limitDaysText)
+            .filter { it.isDigit() }
+            .take(4)
+            .toIntOrNull()
+            ?.takeIf { it in 1..FamilyOwnerEntity.MAX_LIMIT_DAYS }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
@@ -231,13 +332,26 @@ fun AddOrEditOwnerDialog(
                 Text("انصراف", color = TextSecondary)
             }
             Button(
-                enabled = email.trim().isNotEmpty(),
+                enabled = email.trim().isNotEmpty() && (!isLimited || validLimitDays != null),
                 onClick = {
                     val cost = JalaliCalendar.parseAmountOrZero(costText)
                     val slots = JalaliCalendar.toEnglishDigits(maxSlotsText).filter { it.isDigit() }.toIntOrNull() ?: 5
-                    onSave(email, label, cost, slots.coerceIn(1, 10), createdEpochDay, isActive, notes)
+                    onSave(
+                        email,
+                        label,
+                        cost,
+                        slots.coerceIn(1, 10),
+                        createdEpochDay,
+                        isActive,
+                        notes,
+                        isLimited,
+                        validLimitDays ?: FamilyOwnerEntity.DEFAULT_LIMIT_DAYS
+                    )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentPurple,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                ),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(if (existing == null) "ثبت فمیلی" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)
@@ -247,10 +361,260 @@ fun AddOrEditOwnerDialog(
 }
 
 @Composable
+fun OwnerLimitDialog(
+    ownerSlot: OwnerWithSlots,
+    todayEpochDay: Long,
+    onDismiss: () -> Unit,
+    onSetOrResetLimit: (durationDays: Int) -> Unit,
+    onClearLimit: () -> Unit
+) {
+    val owner = ownerSlot.owner
+    val isCurrentlyLimited = owner.isLimited
+    val remainingDays = ownerSlot.limitRemainingDays ?: 0L
+    val isReadyToRetest = ownerSlot.isLimitReadyToRetest
+
+    var daysText by remember(owner.id, owner.limitDurationDays) {
+        mutableStateOf((owner.limitDurationDays.takeIf { it in 1..FamilyOwnerEntity.MAX_LIMIT_DAYS } ?: FamilyOwnerEntity.DEFAULT_LIMIT_DAYS).toString())
+    }
+    val parsedDays = JalaliCalendar.toEnglishDigits(daysText)
+        .filter { it.isDigit() }
+        .take(4)
+        .toIntOrNull()
+        ?.takeIf { it in 1..FamilyOwnerEntity.MAX_LIMIT_DAYS }
+    val previewEndText = parsedDays?.let { days ->
+        runCatching {
+            JalaliCalendar.epochDayToJalali(todayEpochDay + days.toLong()).formatReadable()
+        }.getOrNull()
+    }
+
+    val dialogTitle = when {
+        !isCurrentlyLimited -> "ثبت حالت لیمیت فمیلی"
+        isReadyToRetest -> "پایان دوره لیمیت • آماده تست مجدد"
+        else -> "مدیریت وضعیت لیمیت"
+    }
+
+    FlowDialogContainer(
+        title = dialogTitle,
+        subtitle = "${owner.ownerEmail} • تاثیری بر درآمد، سود یا اعضای فعلی ندارد.",
+        onDismiss = onDismiss
+    ) {
+        if (isCurrentlyLimited) {
+            val statusBg = if (isReadyToRetest) RetestBadgeBg else LimitBadgeBg
+            val statusBorder = if (isReadyToRetest) RetestBadgeBorder else LimitBadgeBorder
+            val statusAccent = if (isReadyToRetest) RetestBadgeText else LimitBadgeText
+            val statusText = if (isReadyToRetest) {
+                "دوره محدودیت این فمیلی به پایان رسیده است. می‌توانید دعوت عضو جدید را تست کنید، حالت لیمیت را رفع کنید یا تایمر جدید تنظیم نمایید."
+            } else {
+                val remFa = JalaliCalendar.toPersianDigits(remainingDays.toString())
+                val endDateStr = runCatching {
+                    JalaliCalendar.epochDayToJalali(todayEpochDay + remainingDays).formatReadable()
+                }.getOrNull()
+                if (endDateStr != null) {
+                    "این فمیلی در حالت لیمیت است ($remFa روز مانده • تا $endDateStr)."
+                } else {
+                    "این فمیلی در حالت لیمیت است ($remFa روز مانده)."
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(statusBg)
+                    .border(1.dp, statusBorder, RoundedCornerShape(12.dp))
+                    .padding(11.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (isReadyToRetest) Icons.Rounded.Refresh else Icons.Rounded.HourglassTop,
+                    contentDescription = null,
+                    tint = statusAccent,
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    text = statusText,
+                    fontSize = 12.sp,
+                    color = statusAccent,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+
+        FlowTextField(
+            value = daysText,
+            onValueChange = { raw ->
+                daysText = raw
+                    .filter { ch -> ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩' }
+                    .take(4)
+            },
+            label = if (isCurrentlyLimited) "مدت جدید برای تمدید / ریست (روز)" else "تعداد روز لیمیت",
+            placeholder = "30",
+            keyboardType = KeyboardType.Number,
+            supportingText = previewEndText?.let { "پایان شمارش معکوس: $it" }
+        )
+
+        // دکمه‌های سریع انتخاب تعداد روز
+        val unselectedPresetBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (IsDarkTheme) 0.55f else 0.72f)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(7, 15, 30, 60).forEach { preset ->
+                val isSelected = parsedDays == preset
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) LimitBadgeBg else unselectedPresetBg)
+                        .border(
+                            1.dp,
+                            if (isSelected) LimitBadgeBorder else GlassBorder,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { daysText = preset.toString() }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${JalaliCalendar.toPersianDigits(preset.toString())} روز",
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) LimitBadgeText else TextSecondary
+                    )
+                }
+            }
+        }
+
+        if (isCurrentlyLimited) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onClearLimit,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SuccessChipBg,
+                        contentColor = SuccessChipText
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("رفع لیمیت", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    enabled = parsedDays != null,
+                    onClick = { parsedDays?.let(onSetOrResetLimit) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WarningAmber,
+                        contentColor = OnAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("تمدید / ریست", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("بستن", color = TextSecondary)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("انصراف", color = TextSecondary)
+                }
+                Button(
+                    enabled = parsedDays != null,
+                    onClick = { parsedDays?.let(onSetOrResetLimit) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WarningAmber,
+                        contentColor = OnAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("فعال‌سازی لیمیت", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LimitedOwnerWarningDialog(
+    ownerEmail: String,
+    remainingDays: Long?,
+    onDismiss: () -> Unit,
+    onProceed: () -> Unit
+) {
+    val detailLine = when {
+        remainingDays == null -> ""
+        remainingDays > 0L -> "\n(${JalaliCalendar.toPersianDigits(remainingDays.toString())} روز تا پایان محدودیت باقی مانده)"
+        else -> "\n(زمان لیمیت به پایان رسیده و آماده تست مجدد است)"
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        iconContentColor = WarningAmber,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = WarningAmber
+            )
+        },
+        title = {
+            Text(
+                text = "هشدار: فمیلی در حالت لیمیت",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Text(
+                text = "این فمیلی ($ownerEmail) در حالت لیمیت است و فعلاً امکان افزودن عضو جدید ندارد. آیا همچنان می‌خواهید ادامه دهید؟$detailLine",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onProceed,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = WarningAmber,
+                    contentColor = OnAccent
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("ادامه", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("انصراف", color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
 fun AddOrEditMemberDialog(
     title: String,
     owners: List<FamilyOwnerEntity>,
     initialOwnerId: Long?,
+    confirmedLimitedOwnerId: Long? = null,
     existingForEdit: FamilyMemberEntity? = null,
     prefillForRenew: FamilyMemberEntity? = null,
     onDismiss: () -> Unit,
@@ -306,6 +670,11 @@ fun AddOrEditMemberDialog(
     }
     var notes by remember { mutableStateOf(existingForEdit?.notes ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showLimitedConfirmDialog by remember { mutableStateOf(false) }
+
+    val selectedOwner = remember(owners, selectedOwnerId) {
+        owners.firstOrNull { it.id == selectedOwnerId }
+    }
 
     val parsedPrice = JalaliCalendar.parseAmountOrZero(priceText)
     val parsedDuration = (JalaliCalendar.toEnglishDigits(durationText).filter { it.isDigit() }.toIntOrNull() ?: 30).coerceAtLeast(1)
@@ -335,6 +704,31 @@ fun AddOrEditMemberDialog(
             onDateSelected = {
                 startEpochDay = it
                 showDatePicker = false
+            }
+        )
+    }
+
+    if (showLimitedConfirmDialog && selectedOwner != null) {
+        LimitedOwnerWarningDialog(
+            ownerEmail = selectedOwner.ownerEmail,
+            remainingDays = selectedOwner.remainingLimitDays(today),
+            onDismiss = { showLimitedConfirmDialog = false },
+            onProceed = {
+                showLimitedConfirmDialog = false
+                val cost = JalaliCalendar.parseAmountOrZero(costText)
+                onSave(
+                    selectedOwnerId,
+                    memberEmail,
+                    telegramId,
+                    customerName,
+                    parsedPrice,
+                    cost,
+                    parsedDuration,
+                    startEpochDay,
+                    notes,
+                    hasWarranty,
+                    parsedWarrantyDays
+                )
             }
         )
     }
@@ -376,8 +770,36 @@ fun AddOrEditMemberDialog(
                             Text(text = owner.label, fontSize = 10.sp, color = TextMuted)
                         }
                     }
-                    if (isSelected) {
-                        Text("انتخاب‌شده", fontSize = 10.sp, color = AccentBlue, fontWeight = FontWeight.Bold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (owner.isLimited) {
+                            val rem = owner.remainingLimitDays(today) ?: 0L
+                            val limBg = if (rem > 0L) LimitBadgeBg else RetestBadgeBg
+                            val limText = if (rem > 0L) LimitBadgeText else RetestBadgeText
+                            val limLabel = if (rem > 0L) {
+                                "لیمیت ${JalaliCalendar.toPersianDigits(rem.toString())} روز"
+                            } else {
+                                "آماده تست"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(limBg)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = limLabel,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = limText
+                                )
+                            }
+                        }
+                        if (isSelected) {
+                            Text("انتخاب‌شده", fontSize = 10.sp, color = AccentBlue, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -471,8 +893,11 @@ fun AddOrEditMemberDialog(
                     }
                 },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AccentBlue
+                    checkedThumbColor = OnGradient,
+                    checkedTrackColor = AccentBlue,
+                    uncheckedThumbColor = SwitchUncheckedThumb,
+                    uncheckedTrackColor = SwitchUncheckedTrack,
+                    uncheckedBorderColor = GlassBorder
                 )
             )
         }
@@ -568,20 +993,27 @@ fun AddOrEditMemberDialog(
             Button(
                 enabled = selectedOwnerId > 0L && memberEmail.trim().isNotEmpty(),
                 onClick = {
-                    val cost = JalaliCalendar.parseAmountOrZero(costText)
-                    onSave(
-                        selectedOwnerId,
-                        memberEmail,
-                        telegramId,
-                        customerName,
-                        parsedPrice,
-                        cost,
-                        parsedDuration,
-                        startEpochDay,
-                        notes,
-                        hasWarranty,
-                        parsedWarrantyDays
-                    )
+                    val needsLimitedConfirm = existingForEdit == null &&
+                        selectedOwner?.isLimited == true &&
+                        selectedOwner.id != confirmedLimitedOwnerId
+                    if (needsLimitedConfirm) {
+                        showLimitedConfirmDialog = true
+                    } else {
+                        val cost = JalaliCalendar.parseAmountOrZero(costText)
+                        onSave(
+                            selectedOwnerId,
+                            memberEmail,
+                            telegramId,
+                            customerName,
+                            parsedPrice,
+                            cost,
+                            parsedDuration,
+                            startEpochDay,
+                            notes,
+                            hasWarranty,
+                            parsedWarrantyDays
+                        )
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
@@ -855,7 +1287,7 @@ fun WarrantyMigrationDialog(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = when {
-                            selected -> Color.White
+                            selected -> OnGradient
                             enabled -> TextSecondary
                             else -> TextMuted
                         }
@@ -877,7 +1309,8 @@ fun WarrantyMigrationDialog(
                             .border(1.dp, if (isSel) AccentBlue else GlassBorder, RoundedCornerShape(12.dp))
                             .clickable { selectedTargetId = owner.id }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = owner.ownerEmail,
@@ -885,8 +1318,20 @@ fun WarrantyMigrationDialog(
                             color = if (isSel) AccentBlue else TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (owner.isLimited) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(LimitBadgeBg)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("لیمیت", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = LimitBadgeText)
+                            }
+                        }
                     }
                 }
             }
@@ -982,7 +1427,7 @@ fun WarrantyMigrationDialog(
                         deactivateOld
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentPurple, contentColor = OnGradient),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("انجام جایگزینی", fontWeight = FontWeight.Bold)
