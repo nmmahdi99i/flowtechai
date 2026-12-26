@@ -19,10 +19,13 @@ import com.flowtechai.app.data.db.RevenueModel
 import com.flowtechai.app.data.db.VpnPlanEntity
 import com.flowtechai.app.data.db.VpnSaleEntity
 import com.flowtechai.app.domain.GmailHealthEngine
+import com.flowtechai.app.domain.OwnerScoreEvent
+import com.flowtechai.app.domain.ScoreEventReason
 import com.flowtechai.app.util.JalaliCalendar
 import com.google.gson.GsonBuilder
 import com.google.gson.annotations.SerializedName
 import java.io.File
+import java.util.UUID
 
 @Keep
 data class FlowtechBackupPayload(
@@ -245,6 +248,28 @@ object BackupManager {
             val safeSlots = if (raw.maxSlots > 0) raw.maxSlots.coerceIn(1, 10) else 5
             val safeCreatedDay = if (raw.createdEpochDay > 0L) raw.createdEpochDay else fallbackDay
 
+            val safeScore = raw.healthScore.coerceIn(0, GmailHealthEngine.MAX_HEALTH_SCORE)
+            val parsedEvents = GmailHealthEngine.parseScoreEvents(safeStr(raw.scoreEventsJson))
+            val resolvedEvents = if (parsedEvents.isEmpty() && safeScore > 0) {
+                listOf(
+                    OwnerScoreEvent(
+                        id = UUID.randomUUID().toString(),
+                        epochDay = fallbackDay,
+                        points = safeScore,
+                        reason = ScoreEventReason.MANUAL
+                    )
+                )
+            } else {
+                parsedEvents
+            }
+            val activeScoreNow = resolvedEvents
+                .filter { GmailHealthEngine.isEventActive(it, fallbackDay) }
+                .sumOf { it.points }
+                .coerceIn(0, GmailHealthEngine.MAX_HEALTH_SCORE)
+            val safeManualRest = raw.isManualRest ||
+                (raw.isResting && safeScore < GmailHealthEngine.REST_MODE_THRESHOLD && parsedEvents.isEmpty())
+            val effectiveRestNow = activeScoreNow >= GmailHealthEngine.REST_MODE_THRESHOLD || safeManualRest
+
             FamilyOwnerEntity(
                 id = raw.id.coerceAtLeast(0L),
                 ownerEmail = email,
@@ -257,11 +282,13 @@ object BackupManager {
                 isLimited = raw.isLimited,
                 limitDurationDays = safeDuration,
                 limitEndTimestamp = if (raw.isLimited) raw.limitEndTimestamp else null,
-                healthScore = raw.healthScore.coerceIn(0, GmailHealthEngine.MAX_HEALTH_SCORE),
-                isResting = raw.isResting,
+                healthScore = activeScoreNow,
+                isResting = effectiveRestNow,
                 lastInviteEpochDay = raw.lastInviteEpochDay?.takeIf { it > 0L },
                 lastRemoveEpochDay = raw.lastRemoveEpochDay?.takeIf { it > 0L },
-                lastFailedInviteEpochDay = raw.lastFailedInviteEpochDay?.takeIf { it > 0L }
+                lastFailedInviteEpochDay = raw.lastFailedInviteEpochDay?.takeIf { it > 0L },
+                scoreEventsJson = GmailHealthEngine.serializeScoreEvents(resolvedEvents),
+                isManualRest = safeManualRest
             )
         }
     }

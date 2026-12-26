@@ -13,7 +13,10 @@ import com.flowtechai.app.domain.GmailHealthAction
 import com.flowtechai.app.domain.GmailHealthEngine
 import com.flowtechai.app.domain.LedgerItemCategory
 import com.flowtechai.app.domain.MemberRemovalReason
+import com.flowtechai.app.domain.NextScoreDrop
 import com.flowtechai.app.domain.OwnerFilterTab
+import com.flowtechai.app.domain.OwnerScoreEvent
+import com.flowtechai.app.domain.ScoreEventReason
 import com.flowtechai.app.domain.TimeRangeFilter
 import com.flowtechai.app.ui.dashboard.DashboardViewModel
 import com.flowtechai.app.ui.gemini.GeminiViewModel
@@ -912,5 +915,262 @@ class FeatureVerificationTest {
         assertEquals(listOf(1L, 2L), activeTab.map { it.owner.id })
         assertEquals(listOf(3L, 5L), restingTab.map { it.owner.id })
         assertEquals(listOf(4L, 5L), flaggedTab.map { it.owner.id })
+    }
+
+    @Test
+    fun rollingThirtyDayScoreExpirationMatchesExactUserScenario() {
+        val day = 21_000L
+        val base = FamilyOwnerEntity(
+            id = 301L,
+            ownerEmail = "rolling@gmail.com",
+            createdEpochDay = day - 40L
+        )
+
+        // +1 yesterday (day - 1) and +2 today (day)
+        val afterYesterday = GmailHealthEngine.addManualScoreEvent(
+            owner = base,
+            points = 1,
+            daysAgo = 1,
+            todayEpochDay = day,
+            reason = ScoreEventReason.MANUAL
+        )
+        val afterToday = GmailHealthEngine.recordAction(
+            owner = afterYesterday,
+            action = GmailHealthAction.SUCCESSFUL_ADD,
+            todayEpochDay = day
+        )
+
+        // On day: active score = 3, next drop = -1 in 29 days
+        val snapDay0 = GmailHealthEngine.evaluate(afterToday, day)
+        assertEquals(3, snapDay0.score)
+        assertEquals(2, snapDay0.activeEvents.size)
+        assertEquals(NextScoreDrop(pointsToDrop = 1, inDays = 29), snapDay0.nextScoreDrop)
+
+        // On day + 28: both still active (1 day left on +1, 2 days left on +2)
+        val snapDay28 = GmailHealthEngine.evaluate(afterToday, day + 28L)
+        assertEquals(3, snapDay28.score)
+        assertEquals(NextScoreDrop(pointsToDrop = 1, inDays = 1), snapDay28.nextScoreDrop)
+
+        // On day + 29: +1 expires, score drops to 2 (1 day left on +2)
+        val snapDay29 = GmailHealthEngine.evaluate(afterToday, day + 29L)
+        assertEquals(2, snapDay29.score)
+        assertEquals(1, snapDay29.activeEvents.size)
+        assertEquals(NextScoreDrop(pointsToDrop = 2, inDays = 1), snapDay29.nextScoreDrop)
+
+        // On day + 30: +2 expires, score drops to 0
+        val snapDay30 = GmailHealthEngine.evaluate(afterToday, day + 30L)
+        assertEquals(0, snapDay30.score)
+        assertTrue(snapDay30.activeEvents.isEmpty())
+        assertNull(snapDay30.nextScoreDrop)
+    }
+
+    @Test
+    fun autoRestModeTurnsOnAtTenAndAutoExitsWhenOldEventsExpireWithoutAffectingLimitedOrRevenue() {
+        val d0 = 21_100L
+        val base = FamilyOwnerEntity(
+            id = 302L,
+            ownerEmail = "autorest@gmail.com",
+            ownerCost = 100_000L,
+            maxSlots = 5,
+            createdEpochDay = d0 - 20L,
+            isActive = true,
+            isLimited = false
+        )
+        val member = FamilyMemberEntity(
+            id = 401L,
+            ownerId = 302L,
+            memberEmail = "sub@gmail.com",
+            salePrice = 300_000L,
+            durationDays = 30,
+            startEpochDay = d0,
+            status = AccountStatus.ACTIVE,
+            invoiceCode = "GM-401"
+        )
+
+        // Day d0: +4 remove + +3 failed invite = 7 (not resting yet)
+        val step1 = GmailHealthEngine.recordAction(base, GmailHealthAction.ADMIN_REMOVAL, d0)
+        val step2 = GmailHealthEngine.recordAction(step1, GmailHealthAction.FAILED_INVITE, d0)
+        assertEquals(7, GmailHealthEngine.activeHealthScore(step2, d0))
+        assertFalse(GmailHealthEngine.isEffectivelyResting(step2, d0))
+
+        // Day d0 + 5: +3 failed invite => rolling score hits 10 => auto Rest Mode ON!
+        val day5 = d0 + 5L
+        val restingOwner = GmailHealthEngine.recordAction(step2, GmailHealthAction.FAILED_INVITE, day5)
+        assertEquals(10, GmailHealthEngine.activeHealthScore(restingOwner, day5))
+        assertTrue(GmailHealthEngine.isEffectivelyResting(restingOwner, day5))
+        assertFalse(restingOwner.isLimited)
+        assertFalse(restingOwner.isManualRest)
+
+        // Next drop is -7 points in 25 days (on d0 + 30)
+        assertEquals(NextScoreDrop(pointsToDrop = 7, inDays = 25), GmailHealthEngine.nextScoreDrop(restingOwner, day5))
+
+        // On d0 + 29: still resting (score = 10), appears in RESTING tab and NOT in ACTIVE or FLAGGED
+        val day29 = d0 + 29L
+        val cardDay29 = OwnerWithSlots(
+            owner = restingOwner,
+            activeMembers = emptyList(),
+            inactiveOrExpiredMembers = emptyList(),
+            limitRemainingDays = restingOwner.remainingLimitDays(day29),
+            health = GmailHealthEngine.evaluate(restingOwner, day29)
+        )
+        assertTrue(cardDay29.health.isResting)
+        assertEquals(1, GeminiViewModel.filterOwnersByTab(listOf(cardDay29), OwnerFilterTab.RESTING).size)
+        assertEquals(0, GeminiViewModel.filterOwnersByTab(listOf(cardDay29), OwnerFilterTab.ACTIVE).size)
+        assertEquals(0, GeminiViewModel.filterOwnersByTab(listOf(cardDay29), OwnerFilterTab.FLAGGED).size)
+        assertEquals(0, GeminiViewModel.computeSlotSummary(listOf(cardDay29), emptyList()).suspendedFreeSlots)
+        assertEquals(5, GeminiViewModel.computeSlotSummary(listOf(cardDay29), emptyList()).availableFreeSlots)
+
+        // On d0 + 30: old +4 and +3 expire => active score drops to 3 (< 10) => auto Rest Mode turns OFF!
+        val day30 = d0 + 30L
+        val snapDay30 = GmailHealthEngine.evaluate(restingOwner, day30)
+        assertEquals(3, snapDay30.score)
+        assertFalse(snapDay30.isResting)
+        assertFalse(snapDay30.isAutoResting)
+        val cardDay30 = OwnerWithSlots(
+            owner = restingOwner,
+            activeMembers = emptyList(),
+            inactiveOrExpiredMembers = emptyList(),
+            limitRemainingDays = restingOwner.remainingLimitDays(day30),
+            health = snapDay30
+        )
+        assertEquals(0, GeminiViewModel.filterOwnersByTab(listOf(cardDay30), OwnerFilterTab.RESTING).size)
+        assertEquals(1, GeminiViewModel.filterOwnersByTab(listOf(cardDay30), OwnerFilterTab.ACTIVE).size)
+
+        // Revenue/profit completely unaffected before, during, and after auto Rest Mode
+        val finBase = FinanceEngine.computePeriodSummary(
+            filter = TimeRangeFilter.ALL_TIME,
+            todayEpochDay = day5,
+            owners = listOf(base),
+            members = listOf(member),
+            replacementLogs = emptyList(),
+            vpnSales = emptyList(),
+            customSales = emptyList(),
+            expenses = emptyList()
+        )
+        val finResting = FinanceEngine.computePeriodSummary(
+            filter = TimeRangeFilter.ALL_TIME,
+            todayEpochDay = day5,
+            owners = listOf(restingOwner),
+            members = listOf(member),
+            replacementLogs = emptyList(),
+            vpnSales = emptyList(),
+            customSales = emptyList(),
+            expenses = emptyList()
+        )
+        assertEquals(finBase, finResting)
+
+        // Manual clearRestMode immediately clears score events & exits Rest Mode
+        val cleared = GmailHealthEngine.clearRestMode(restingOwner, resetScore = true, todayEpochDay = day5)
+        assertEquals(0, GmailHealthEngine.activeHealthScore(cleared, day5))
+        assertFalse(GmailHealthEngine.isEffectivelyResting(cleared, day5))
+        assertEquals("[]", cleared.scoreEventsJson)
+    }
+
+    @Test
+    fun manualPastEventCalibrationExpiresCleanlyAfterRemainingDays() {
+        val today = 21_200L
+        val base = FamilyOwnerEntity(
+            id = 303L,
+            ownerEmail = "past@gmail.com",
+            createdEpochDay = today - 60L
+        )
+
+        // Event happened 10 days ago => 20 days remaining until 30-day expiration
+        val calibrated = GmailHealthEngine.addManualScoreEvent(
+            owner = base,
+            points = 4,
+            daysAgo = 10,
+            todayEpochDay = today,
+            reason = ScoreEventReason.MANUAL
+        )
+
+        val snapToday = GmailHealthEngine.evaluate(calibrated, today)
+        assertEquals(4, snapToday.score)
+        assertEquals(NextScoreDrop(pointsToDrop = 4, inDays = 20), snapToday.nextScoreDrop)
+
+        // After 19 more days: still active (1 day remaining)
+        val snapDay19 = GmailHealthEngine.evaluate(calibrated, today + 19L)
+        assertEquals(4, snapDay19.score)
+        assertEquals(NextScoreDrop(pointsToDrop = 4, inDays = 1), snapDay19.nextScoreDrop)
+
+        // After 20 more days: expired cleanly (score = 0)
+        val snapDay20 = GmailHealthEngine.evaluate(calibrated, today + 20L)
+        assertEquals(0, snapDay20.score)
+        assertNull(snapDay20.nextScoreDrop)
+    }
+
+    @Test
+    fun legacyBackupWithoutScoreEventsJsonMigratesAndV6BackupPreservesHistory() {
+        val today = 21_300L
+        val v6Events = GmailHealthEngine.serializeScoreEvents(
+            listOf(
+                OwnerScoreEvent(id = "ev-1", epochDay = today - 2L, points = 3, reason = ScoreEventReason.FAILED_INVITE),
+                OwnerScoreEvent(id = "ev-2", epochDay = today, points = 2, reason = ScoreEventReason.ADD_SUCCESS)
+            )
+        )
+        val escapedEvents = Gson().toJson(v6Events)
+
+        val backupJson = """
+            {
+              "version": 1,
+              "appName": "Flowtechai",
+              "exportedJalaliDate": "1405/10/05",
+              "familyOwners": [
+                {
+                  "id": 1,
+                  "ownerEmail": "legacyv5@gmail.com",
+                  "maxSlots": 5,
+                  "createdEpochDay": 21200,
+                  "isActive": true,
+                  "healthScore": 6,
+                  "isResting": false
+                },
+                {
+                  "id": 2,
+                  "ownerEmail": "legacymanualrest@gmail.com",
+                  "maxSlots": 5,
+                  "createdEpochDay": 21200,
+                  "isActive": true,
+                  "healthScore": 3,
+                  "isResting": true
+                },
+                {
+                  "id": 3,
+                  "ownerEmail": "modernv6@gmail.com",
+                  "maxSlots": 5,
+                  "createdEpochDay": 21250,
+                  "isActive": true,
+                  "healthScore": 5,
+                  "isResting": false,
+                  "isManualRest": false,
+                  "scoreEventsJson": $escapedEvents
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val payload = Gson().fromJson(backupJson, FlowtechBackupPayload::class.java)
+        val restored = BackupManager.sanitizeRestoredOwners(payload.familyOwners, fallbackDay = today)
+        assertEquals(3, restored.size)
+
+        // Legacy v5 owner with healthScore=6 and missing scoreEventsJson gets migrated as 1 MANUAL event dated today
+        val legacyV5 = restored[0]
+        assertEquals(6, GmailHealthEngine.activeHealthScore(legacyV5, today))
+        assertEquals(1, GmailHealthEngine.activeScoreEventViews(legacyV5, today).size)
+        assertEquals(0, GmailHealthEngine.activeHealthScore(legacyV5, today + 30L))
+        assertFalse(legacyV5.isManualRest)
+
+        // Legacy owner with score < 10 and isResting = true preserves manual rest
+        val legacyManualRest = restored[1]
+        assertEquals(3, GmailHealthEngine.activeHealthScore(legacyManualRest, today))
+        assertTrue(legacyManualRest.isManualRest)
+        assertTrue(GmailHealthEngine.isEffectivelyResting(legacyManualRest, today))
+
+        // Modern v6 owner preserves exact event history & individual expiration dates
+        val modernV6 = restored[2]
+        assertEquals(5, GmailHealthEngine.activeHealthScore(modernV6, today))
+        assertEquals(NextScoreDrop(pointsToDrop = 3, inDays = 28), GmailHealthEngine.nextScoreDrop(modernV6, today))
+        assertEquals(2, GmailHealthEngine.activeHealthScore(modernV6, today + 28L))
+        assertEquals(0, GmailHealthEngine.activeHealthScore(modernV6, today + 30L))
     }
 }

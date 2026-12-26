@@ -16,6 +16,7 @@ import com.flowtechai.app.domain.GmailHealthSnapshot
 import com.flowtechai.app.domain.InvoicePayload
 import com.flowtechai.app.domain.MemberRemovalReason
 import com.flowtechai.app.domain.OwnerFilterTab
+import com.flowtechai.app.domain.OwnerScoreEvent
 import com.flowtechai.app.domain.formatWarrantyNote
 import com.flowtechai.app.util.DateClock
 import com.flowtechai.app.util.JalaliCalendar
@@ -74,7 +75,7 @@ data class OwnerWithSlots(
     val isFull: Boolean get() = freeSlots == 0
     val isLimitedActive: Boolean get() = owner.isLimited && (limitRemainingDays ?: 0L) > 0L
     val isLimitReadyToRetest: Boolean get() = owner.isLimited && (limitRemainingDays ?: 0L) <= 0L
-    val hasAddWarnings: Boolean get() = owner.isLimited || owner.isResting || health.hasAddCooldown
+    val hasAddWarnings: Boolean get() = owner.isLimited || health.isResting || health.hasAddCooldown
 }
 
 data class GeminiSlotSummary(
@@ -316,8 +317,8 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
 
     fun saveOwnerHealthCalibration(
         owner: FamilyOwnerEntity,
-        healthScore: Int,
-        isResting: Boolean,
+        scoreEvents: List<OwnerScoreEvent>,
+        isManualRest: Boolean,
         inviteRemainingDays: Int,
         removeToAddRemainingDays: Int,
         removeRemainingDays: Int,
@@ -326,11 +327,11 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
         val today = currentEpochDay()
         viewModelScope.launch(Dispatchers.IO) {
             val fresh = db.familyDao().getOwnerById(owner.id) ?: owner
-            val updated = GmailHealthEngine.applyManualCalibration(
+            val updated = GmailHealthEngine.applyEventsCalibration(
                 owner = fresh,
                 todayEpochDay = today,
-                healthScore = healthScore,
-                isResting = isResting,
+                scoreEvents = scoreEvents,
+                isManualRest = isManualRest,
                 inviteRemainingDays = inviteRemainingDays,
                 removeToAddRemainingDays = removeToAddRemainingDays,
                 removeRemainingDays = removeRemainingDays,
@@ -342,11 +343,16 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
 
     fun clearOwnerRestMode(
         owner: FamilyOwnerEntity,
-        resetScore: Boolean = false
+        resetScore: Boolean = true
     ) {
+        val today = currentEpochDay()
         viewModelScope.launch(Dispatchers.IO) {
             val fresh = db.familyDao().getOwnerById(owner.id) ?: owner
-            val updated = GmailHealthEngine.clearRestMode(fresh, resetScore = resetScore)
+            val updated = GmailHealthEngine.clearRestMode(
+                owner = fresh,
+                resetScore = resetScore,
+                todayEpochDay = today
+            )
             db.familyDao().updateOwner(updated)
         }
     }
@@ -636,8 +642,13 @@ class GeminiViewModel(private val db: AppDatabase) : ViewModel() {
         fun filterOwnersByTab(
             ownerCards: List<OwnerWithSlots>,
             tab: OwnerFilterTab
-        ): List<OwnerWithSlots> = ownerCards.filter {
-            GmailHealthEngine.matchesFilterTab(it.owner, tab)
+        ): List<OwnerWithSlots> = ownerCards.filter { card ->
+            when (tab) {
+                OwnerFilterTab.ALL -> true
+                OwnerFilterTab.ACTIVE -> card.owner.isActive && !card.owner.isLimited && !card.health.isResting
+                OwnerFilterTab.RESTING -> card.owner.isActive && card.health.isResting
+                OwnerFilterTab.FLAGGED -> card.owner.isActive && card.owner.isLimited
+            }
         }
 
         fun computeSlotSummary(

@@ -186,9 +186,9 @@ fun GeminiScreen(
     }
 
     val handleQuickFailedInvite: (OwnerWithSlots) -> Unit = { ownerSlot ->
-        val projectedScore = (ownerSlot.owner.healthScore + GmailHealthAction.FAILED_INVITE.points)
+        val projectedScore = (ownerSlot.health.score + GmailHealthAction.FAILED_INVITE.points)
             .coerceAtMost(GmailHealthEngine.MAX_HEALTH_SCORE)
-        val enteredRest = !ownerSlot.owner.isResting && projectedScore >= GmailHealthEngine.REST_MODE_THRESHOLD
+        val enteredRest = !ownerSlot.health.isResting && projectedScore >= GmailHealthEngine.REST_MODE_THRESHOLD
         viewModel.recordOwnerHealthAction(ownerSlot.owner, GmailHealthAction.FAILED_INVITE)
         val scoreFa = JalaliCalendar.toPersianDigits(projectedScore.toString())
         val msg = if (enteredRest) {
@@ -291,19 +291,20 @@ fun GeminiScreen(
     managingHealthOwner?.let { target ->
         OwnerHealthDialog(
             ownerSlot = target,
+            todayEpochDay = state.todayEpochDay,
             onDismiss = { managingHealthOwnerId = null },
-            onSaveCalibration = { score, isResting, inviteDays, remToAddDays, remDays, failedDays ->
+            onSaveCalibration = { scoreEvents, isManualRest, inviteDays, remToAddDays, remDays, failedDays ->
                 viewModel.saveOwnerHealthCalibration(
                     owner = target.owner,
-                    healthScore = score,
-                    isResting = isResting,
+                    scoreEvents = scoreEvents,
+                    isManualRest = isManualRest,
                     inviteRemainingDays = inviteDays,
                     removeToAddRemainingDays = remToAddDays,
                     removeRemainingDays = remDays,
                     failedInviteRemainingDays = failedDays
                 )
                 managingHealthOwnerId = null
-                onShowMessage("تنظیمات سلامت و فاصله‌های اطمینان ذخیره شد")
+                onShowMessage("تنظیمات سلامت و پنجره ۳۰ روزه ذخیره شد")
             }
         )
     }
@@ -456,7 +457,7 @@ fun GeminiScreen(
                     renewingMember = null
                 },
                 onSave = { ownerId, email, tg, name, price, cost, duration, startDay, notes, hasWarranty, warrantyDays, recordHealthInvite ->
-                    val targetOwnerBefore = state.ownersWithSlots.firstOrNull { it.owner.id == ownerId }?.owner
+                    val targetSlotBefore = state.ownersWithSlots.firstOrNull { it.owner.id == ownerId }
                     viewModel.saveMember(
                         existing = editingMember?.member,
                         ownerId = ownerId,
@@ -474,9 +475,9 @@ fun GeminiScreen(
                     )
                     val enteredRest = editingMember == null &&
                         recordHealthInvite &&
-                        targetOwnerBefore != null &&
-                        !targetOwnerBefore.isResting &&
-                        (targetOwnerBefore.healthScore + GmailHealthAction.SUCCESSFUL_ADD.points) >= GmailHealthEngine.REST_MODE_THRESHOLD
+                        targetSlotBefore != null &&
+                        !targetSlotBefore.health.isResting &&
+                        (targetSlotBefore.health.score + GmailHealthAction.SUCCESSFUL_ADD.points) >= GmailHealthEngine.REST_MODE_THRESHOLD
 
                     val msg = when {
                         editingMember != null -> "اکانت ممبر ویرایش شد"
@@ -682,7 +683,7 @@ fun GeminiScreen(
                                 val preferredId = state.ownersWithSlots
                                     .firstOrNull { it.owner.isActive && !it.isFull && !it.hasAddWarnings }?.owner?.id
                                     ?: state.ownersWithSlots.firstOrNull {
-                                        it.owner.isActive && !it.isFull && !it.owner.isLimited && !it.owner.isResting
+                                        it.owner.isActive && !it.isFull && !it.owner.isLimited && !it.health.isResting
                                     }?.owner?.id
                                     ?: state.ownersWithSlots.firstOrNull {
                                         it.owner.isActive && !it.isFull && !it.owner.isLimited
@@ -1201,7 +1202,7 @@ private fun OwnerSlotCard(
     val statusDotColor = when {
         !owner.isActive -> DangerRose
         owner.isLimited -> LimitBadgeText
-        owner.isResting -> RestBadgeText
+        health.isResting -> RestBadgeText
         else -> ProfitGreen
     }
     val capacityColor = when {
@@ -1218,24 +1219,24 @@ private fun OwnerSlotCard(
     }
 
     val scoreBg = when {
-        owner.isResting -> RestBadgeBg
+        health.isResting -> RestBadgeBg
         health.isWarningScore -> ScoreWarnBg
         else -> ScoreSafeBg
     }
     val scoreBorder = when {
-        owner.isResting -> RestBadgeBorder
+        health.isResting -> RestBadgeBorder
         health.isWarningScore -> ScoreWarnBorder
         else -> ScoreSafeBorder
     }
     val scoreTextColor = when {
-        owner.isResting -> RestBadgeText
+        health.isResting -> RestBadgeText
         health.isWarningScore -> ScoreWarnText
         else -> ScoreSafeText
     }
 
     FlowGlassCard(
         modifier = Modifier.fillMaxWidth(),
-        highlight = owner.isActive && !ownerSlot.isFull && !owner.isLimited && !owner.isResting,
+        highlight = owner.isActive && !ownerSlot.isFull && !owner.isLimited && !health.isResting,
         cornerRadius = 20.dp,
         contentPadding = 15.dp
     ) {
@@ -1356,13 +1357,13 @@ private fun OwnerSlotCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = if (owner.isResting) Icons.Rounded.Bedtime else Icons.Rounded.HealthAndSafety,
+                        imageVector = if (health.isResting) Icons.Rounded.Bedtime else Icons.Rounded.HealthAndSafety,
                         contentDescription = null,
                         tint = scoreTextColor,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = if (owner.isResting) "استراحت • $scoreFa/۱۰" else "امتیاز $scoreFa/۱۰",
+                        text = if (health.isResting) "استراحت • $scoreFa/۱۰" else "امتیاز $scoreFa/۱۰",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = scoreTextColor,
@@ -1385,6 +1386,35 @@ private fun OwnerSlotCard(
                     CooldownStatusChip(
                         text = "حذف: $dFa روز",
                         onClick = onManageHealth
+                    )
+                }
+            }
+
+            // راهنمای فشرده کاهش بعدی امتیاز در پنجره متحرک ۳۰ روزه
+            health.nextScoreDrop?.let { drop ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SurfaceInset)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+                        .clickable(onClick = onManageHealth)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = drop.shortHintText(),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1426,25 +1456,39 @@ private fun OwnerSlotCard(
                     onClick = onQuickFailedInvite
                 )
 
-                if (owner.isResting) {
-                    QuickOwnerActionChip(
-                        icon = Icons.Rounded.Refresh,
-                        label = "رفع استراحت",
-                        bg = SuccessChipBg,
-                        border = SuccessChipBorder,
-                        textColor = SuccessChipText,
-                        iconTint = SuccessChipText,
-                        onClick = { onClearRestMode(false) }
-                    )
-                    QuickOwnerActionChip(
-                        icon = Icons.Rounded.RestartAlt,
-                        label = "ریست امتیاز",
-                        bg = RestBadgeBg,
-                        border = RestBadgeBorder,
-                        textColor = RestBadgeText,
-                        iconTint = RestBadgeText,
-                        onClick = { onClearRestMode(true) }
-                    )
+                if (health.isResting) {
+                    if (health.isAutoResting) {
+                        QuickOwnerActionChip(
+                            icon = Icons.Rounded.RestartAlt,
+                            label = "رفع استراحت / ریست امتیاز",
+                            bg = SuccessChipBg,
+                            border = SuccessChipBorder,
+                            textColor = SuccessChipText,
+                            iconTint = SuccessChipText,
+                            onClick = { onClearRestMode(true) }
+                        )
+                    } else {
+                        QuickOwnerActionChip(
+                            icon = Icons.Rounded.Refresh,
+                            label = "رفع استراحت",
+                            bg = SuccessChipBg,
+                            border = SuccessChipBorder,
+                            textColor = SuccessChipText,
+                            iconTint = SuccessChipText,
+                            onClick = { onClearRestMode(false) }
+                        )
+                        if (health.score > 0) {
+                            QuickOwnerActionChip(
+                                icon = Icons.Rounded.RestartAlt,
+                                label = "ریست امتیاز",
+                                bg = RestBadgeBg,
+                                border = RestBadgeBorder,
+                                textColor = RestBadgeText,
+                                iconTint = RestBadgeText,
+                                onClick = { onClearRestMode(true) }
+                            )
+                        }
+                    }
                 }
 
                 if (!owner.isLimited) {
@@ -1835,7 +1879,7 @@ private fun CompactOwnerGridCard(
     val statusDotColor = when {
         !owner.isActive -> DangerRose
         owner.isLimited -> LimitBadgeText
-        owner.isResting -> RestBadgeText
+        health.isResting -> RestBadgeText
         else -> ProfitGreen
     }
     val capacityColor = when {
@@ -1851,17 +1895,17 @@ private fun CompactOwnerGridCard(
         else -> "تکمیل"
     }
     val scoreBg = when {
-        owner.isResting -> RestBadgeBg
+        health.isResting -> RestBadgeBg
         health.isWarningScore -> ScoreWarnBg
         else -> ScoreSafeBg
     }
     val scoreBorder = when {
-        owner.isResting -> RestBadgeBorder
+        health.isResting -> RestBadgeBorder
         health.isWarningScore -> ScoreWarnBorder
         else -> ScoreSafeBorder
     }
     val scoreTextColor = when {
-        owner.isResting -> RestBadgeText
+        health.isResting -> RestBadgeText
         health.isWarningScore -> ScoreWarnText
         else -> ScoreSafeText
     }
@@ -1869,7 +1913,7 @@ private fun CompactOwnerGridCard(
 
     FlowGlassCard(
         modifier = modifier.clickable(onClick = onClick),
-        highlight = owner.isActive && !ownerSlot.isFull && !owner.isLimited && !owner.isResting,
+        highlight = owner.isActive && !ownerSlot.isFull && !owner.isLimited && !health.isResting,
         cornerRadius = 16.dp,
         contentPadding = 11.dp
     ) {
@@ -1974,7 +2018,7 @@ private fun CompactOwnerGridCard(
 
             // ردیف اختصاصی پایین: بج واضح وضعیت (فلگ / استراحت / فاصله اطمینان / ظرفیت) بدون Clip شدن
             when {
-                owner.isLimited && owner.isResting -> {
+                owner.isLimited && health.isResting -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -2021,7 +2065,7 @@ private fun CompactOwnerGridCard(
                     )
                 }
 
-                owner.isResting -> {
+                health.isResting -> {
                     CompactGridStatusBadge(
                         modifier = Modifier.fillMaxWidth(),
                         text = "حالت استراحت",
@@ -2136,7 +2180,7 @@ private fun OwnerDetailsBottomSheet(
     val statusDotColor = when {
         !owner.isActive -> DangerRose
         owner.isLimited -> LimitBadgeText
-        owner.isResting -> RestBadgeText
+        health.isResting -> RestBadgeText
         else -> ProfitGreen
     }
     val capacityColor = when {
@@ -2152,17 +2196,17 @@ private fun OwnerDetailsBottomSheet(
         else -> "تکمیل"
     }
     val scoreBg = when {
-        owner.isResting -> RestBadgeBg
+        health.isResting -> RestBadgeBg
         health.isWarningScore -> ScoreWarnBg
         else -> ScoreSafeBg
     }
     val scoreBorder = when {
-        owner.isResting -> RestBadgeBorder
+        health.isResting -> RestBadgeBorder
         health.isWarningScore -> ScoreWarnBorder
         else -> ScoreSafeBorder
     }
     val scoreTextColor = when {
-        owner.isResting -> RestBadgeText
+        health.isResting -> RestBadgeText
         health.isWarningScore -> ScoreWarnText
         else -> ScoreSafeText
     }
@@ -2292,13 +2336,13 @@ private fun OwnerDetailsBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = if (owner.isResting) Icons.Rounded.Bedtime else Icons.Rounded.HealthAndSafety,
+                            imageVector = if (health.isResting) Icons.Rounded.Bedtime else Icons.Rounded.HealthAndSafety,
                             contentDescription = null,
                             tint = scoreTextColor,
                             modifier = Modifier.size(17.dp)
                         )
                         Text(
-                            text = if (owner.isResting) "حالت استراحت • امتیاز $scoreFa/۱۰" else "امتیاز سلامت جیمیل: $scoreFa/۱۰",
+                            text = if (health.isResting) "حالت استراحت • امتیاز $scoreFa/۱۰" else "امتیاز سلامت جیمیل: $scoreFa/۱۰",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = scoreTextColor
@@ -2310,6 +2354,16 @@ private fun OwnerDetailsBottomSheet(
                         fontWeight = FontWeight.Bold,
                         color = AccentBlue,
                         modifier = Modifier.clickable(onClick = onManageHealth)
+                    )
+                }
+
+                health.nextScoreDrop?.let { drop ->
+                    val countFa = JalaliCalendar.toPersianDigits(health.activeEvents.size.toString())
+                    Text(
+                        text = "${drop.fullHintText()} • $countFa رویداد فعال ۳۰ روزه",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextSecondary
                     )
                 }
 
@@ -2340,34 +2394,51 @@ private fun OwnerDetailsBottomSheet(
                     )
                 }
 
-                if (owner.isResting) {
+                if (health.isResting) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(SuccessChipBg)
-                                .border(1.dp, SuccessChipBorder, RoundedCornerShape(9.dp))
-                                .clickable { onClearRestMode(false) }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("رفع استراحت", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SuccessChipText)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(SurfaceInset)
-                                .border(1.dp, RestBadgeBorder, RoundedCornerShape(9.dp))
-                                .clickable { onClearRestMode(true) }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("ریست امتیاز به ۰", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RestBadgeText)
+                        if (health.isAutoResting) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(SuccessChipBg)
+                                    .border(1.dp, SuccessChipBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onClearRestMode(true) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("رفع استراحت / ریست امتیاز", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SuccessChipText)
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(SuccessChipBg)
+                                    .border(1.dp, SuccessChipBorder, RoundedCornerShape(9.dp))
+                                    .clickable { onClearRestMode(false) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("رفع استراحت", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SuccessChipText)
+                            }
+                            if (health.score > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(SurfaceInset)
+                                        .border(1.dp, RestBadgeBorder, RoundedCornerShape(9.dp))
+                                        .clickable { onClearRestMode(true) }
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("ریست امتیاز به ۰", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RestBadgeText)
+                                }
+                            }
                         }
                     }
                 }

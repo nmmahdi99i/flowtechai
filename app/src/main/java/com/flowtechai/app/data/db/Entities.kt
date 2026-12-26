@@ -56,7 +56,11 @@ data class FamilyOwnerEntity(
     @SerializedName("lastRemoveEpochDay")
     val lastRemoveEpochDay: Long? = null,
     @SerializedName("lastFailedInviteEpochDay")
-    val lastFailedInviteEpochDay: Long? = null
+    val lastFailedInviteEpochDay: Long? = null,
+    @SerializedName("scoreEventsJson")
+    val scoreEventsJson: String = "[]",
+    @SerializedName("isManualRest")
+    val isManualRest: Boolean = false
 ) {
     fun remainingLimitDays(todayEpochDay: Long): Long? {
         if (!isLimited) return null

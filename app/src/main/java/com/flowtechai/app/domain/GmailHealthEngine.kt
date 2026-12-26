@@ -1,16 +1,59 @@
 package com.flowtechai.app.domain
 
+import androidx.annotation.Keep
 import com.flowtechai.app.data.db.FamilyOwnerEntity
 import com.flowtechai.app.util.JalaliCalendar
+import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
+import com.google.gson.reflect.TypeToken
+import java.util.UUID
+
+@Keep
+object ScoreEventReason {
+    const val ADD_SUCCESS = "ADD_SUCCESS"
+    const val FAILED_INVITE = "FAILED_INVITE"
+    const val ADMIN_REMOVE = "ADMIN_REMOVE"
+    const val SELF_LEAVE = "SELF_LEAVE"
+    const val MANUAL = "MANUAL"
+
+    fun persianLabel(reason: String): String = when (reason) {
+        ADD_SUCCESS -> "اد موفق"
+        FAILED_INVITE -> "دعوت ناموفق"
+        ADMIN_REMOVE -> "ریموو ادمین"
+        SELF_LEAVE -> "لفت ممبر"
+        else -> "دستی"
+    }
+
+    fun normalize(raw: String?): String = when (raw?.trim()) {
+        ADD_SUCCESS -> ADD_SUCCESS
+        FAILED_INVITE -> FAILED_INVITE
+        ADMIN_REMOVE -> ADMIN_REMOVE
+        SELF_LEAVE -> SELF_LEAVE
+        else -> MANUAL
+    }
+}
+
+@Keep
+data class OwnerScoreEvent(
+    @SerializedName("id")
+    val id: String = UUID.randomUUID().toString(),
+    @SerializedName("epochDay")
+    val epochDay: Long,
+    @SerializedName("points")
+    val points: Int,
+    @SerializedName("reason")
+    val reason: String = ScoreEventReason.MANUAL
+)
 
 enum class GmailHealthAction(
     val points: Int,
-    val persianLabel: String
+    val persianLabel: String,
+    val eventReason: String
 ) {
-    SUCCESSFUL_ADD(2, "اد کردن موفق"),
-    FAILED_INVITE(3, "دعوت ناموفق / ارور"),
-    ADMIN_REMOVAL(4, "ریموو توسط ما"),
-    MEMBER_SELF_LEAVE(2, "لفت دادن خود ممبر")
+    SUCCESSFUL_ADD(2, "اد کردن موفق", ScoreEventReason.ADD_SUCCESS),
+    FAILED_INVITE(3, "دعوت ناموفق / ارور", ScoreEventReason.FAILED_INVITE),
+    ADMIN_REMOVAL(4, "ریموو توسط ما", ScoreEventReason.ADMIN_REMOVE),
+    MEMBER_SELF_LEAVE(2, "لفت دادن خود ممبر", ScoreEventReason.SELF_LEAVE)
 }
 
 enum class MemberRemovalReason {
@@ -32,9 +75,35 @@ data class CooldownDetail(
     val fullLabel: String
 )
 
+data class ActiveScoreEventView(
+    val event: OwnerScoreEvent,
+    val daysUntilExpiry: Int
+)
+
+data class NextScoreDrop(
+    val pointsToDrop: Int,
+    val inDays: Int
+) {
+    fun shortHintText(): String {
+        val ptsFa = JalaliCalendar.toPersianDigits(pointsToDrop.toString())
+        val daysFa = JalaliCalendar.toPersianDigits(inDays.toString())
+        return "کاهش بعدی: $ptsFa- در $daysFa روز"
+    }
+
+    fun fullHintText(): String {
+        val ptsFa = JalaliCalendar.toPersianDigits(pointsToDrop.toString())
+        val daysFa = JalaliCalendar.toPersianDigits(inDays.toString())
+        return "کاهش بعدی: $ptsFa- امتیاز ($daysFa روز دیگر)"
+    }
+}
+
 data class GmailHealthSnapshot(
     val score: Int,
     val isResting: Boolean,
+    val isManualRest: Boolean,
+    val isAutoResting: Boolean,
+    val activeEvents: List<ActiveScoreEventView>,
+    val nextScoreDrop: NextScoreDrop?,
     val inviteGapDays: Int,
     val removeToAddGapDays: Int,
     val failedInviteGapDays: Int,
@@ -68,6 +137,9 @@ data class GmailHealthSnapshot(
 }
 
 object GmailHealthEngine {
+    const val SCORE_EXPIRY_DAYS = 30L
+    const val MAX_PAST_EVENT_DAYS_AGO = 29
+
     const val INVITE_GAP_DAYS = 3
     const val REMOVE_TO_ADD_GAP_DAYS = 7
     const val REMOVE_GAP_DAYS = 10
@@ -77,6 +149,104 @@ object GmailHealthEngine {
     const val WARN_SCORE_THRESHOLD = 7
     const val MAX_HEALTH_SCORE = 99
     const val MAX_MANUAL_COOLDOWN_DAYS = 30
+
+    private val gson = Gson()
+    private val scoreEventListType = object : TypeToken<List<OwnerScoreEvent?>>() {}.type
+
+    fun parseScoreEvents(rawJson: String?): List<OwnerScoreEvent> {
+        if (rawJson.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val parsed: List<OwnerScoreEvent?>? = gson.fromJson(rawJson, scoreEventListType)
+            parsed.orEmpty().mapNotNull { item ->
+                if (item == null || item.points <= 0 || item.epochDay <= 0L) return@mapNotNull null
+                @Suppress("USELESS_CAST")
+                val safeId = (item.id as String?)?.trim()?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+                @Suppress("USELESS_CAST")
+                val safeReason = ScoreEventReason.normalize(item.reason as String?)
+                OwnerScoreEvent(
+                    id = safeId,
+                    epochDay = item.epochDay,
+                    points = item.points.coerceIn(1, MAX_HEALTH_SCORE),
+                    reason = safeReason
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun serializeScoreEvents(events: List<OwnerScoreEvent>): String {
+        if (events.isEmpty()) return "[]"
+        return gson.toJson(events)
+    }
+
+    fun daysUntilExpiry(eventEpochDay: Long, todayEpochDay: Long): Long =
+        (eventEpochDay + SCORE_EXPIRY_DAYS) - todayEpochDay
+
+    fun isEventActive(event: OwnerScoreEvent, todayEpochDay: Long): Boolean =
+        event.points > 0 && daysUntilExpiry(event.epochDay, todayEpochDay) > 0L
+
+    /**
+     * استخراج لیست رویدادهای فعال در پنجره متحرک ۳۰ روزه.
+     * پشتیبانی از رکوردهای قدیمی (v5 بدون scoreEventsJson): اگر لیست خام خالی ولی healthScore > 0 بود،
+     * به عنوان یک رویداد دستی به تاریخ امروز در نظر گرفته می‌شود تا امتیاز قبلی از بین نرود.
+     */
+    fun activeScoreEventViews(
+        owner: FamilyOwnerEntity,
+        todayEpochDay: Long
+    ): List<ActiveScoreEventView> {
+        val rawEvents = parseScoreEvents(owner.scoreEventsJson)
+        val effectiveSource = if (rawEvents.isEmpty() && owner.healthScore > 0) {
+            listOf(
+                OwnerScoreEvent(
+                    id = "legacy_${owner.id}",
+                    epochDay = todayEpochDay,
+                    points = owner.healthScore.coerceIn(1, MAX_HEALTH_SCORE),
+                    reason = ScoreEventReason.MANUAL
+                )
+            )
+        } else {
+            rawEvents
+        }
+
+        return effectiveSource
+            .mapNotNull { event ->
+                val remaining = daysUntilExpiry(event.epochDay, todayEpochDay)
+                if (remaining > 0L && event.points > 0) {
+                    ActiveScoreEventView(
+                        event = event,
+                        daysUntilExpiry = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    )
+                } else {
+                    null
+                }
+            }
+            .sortedWith(compareBy<ActiveScoreEventView> { it.daysUntilExpiry }.thenByDescending { it.event.points })
+    }
+
+    fun activeHealthScore(owner: FamilyOwnerEntity, todayEpochDay: Long): Int =
+        activeScoreEventViews(owner, todayEpochDay)
+            .sumOf { it.event.points }
+            .coerceIn(0, MAX_HEALTH_SCORE)
+
+    fun nextScoreDrop(owner: FamilyOwnerEntity, todayEpochDay: Long): NextScoreDrop? =
+        nextScoreDropFromViews(activeScoreEventViews(owner, todayEpochDay))
+
+    fun nextScoreDropFromViews(views: List<ActiveScoreEventView>): NextScoreDrop? {
+        if (views.isEmpty()) return null
+        val earliestDays = views.minOf { it.daysUntilExpiry }
+        val pointsAtEarliest = views
+            .filter { it.daysUntilExpiry == earliestDays }
+            .sumOf { it.event.points }
+        return if (pointsAtEarliest > 0) {
+            NextScoreDrop(pointsToDrop = pointsAtEarliest, inDays = earliestDays)
+        } else {
+            null
+        }
+    }
+
+    fun isEffectivelyResting(owner: FamilyOwnerEntity, todayEpochDay: Long): Boolean {
+        val activeScore = activeHealthScore(owner, todayEpochDay)
+        return activeScore >= REST_MODE_THRESHOLD || owner.isManualRest
+    }
 
     fun remainingCooldownDays(
         lastEventEpochDay: Long?,
@@ -88,10 +258,6 @@ object GmailHealthEngine {
         return (targetReadyDay - todayEpochDay).coerceAtLeast(0L).toInt()
     }
 
-    /**
-     * تبدیل تعداد روز باقی‌مانده دستی (کالیبراسیون اولیه) به epochDay آخرین رویداد،
-     * به گونه‌ای که هر روز تقویمی دقیقاً ۱ روز کم شود و در روز پایان به ۰ برسد.
-     */
     fun epochDayFromManualRemainingDays(
         todayEpochDay: Long,
         manualRemainingDays: Int,
@@ -103,7 +269,12 @@ object GmailHealthEngine {
     }
 
     fun evaluate(owner: FamilyOwnerEntity, todayEpochDay: Long): GmailHealthSnapshot {
-        val safeScore = owner.healthScore.coerceIn(0, MAX_HEALTH_SCORE)
+        val activeViews = activeScoreEventViews(owner, todayEpochDay)
+        val activeScore = activeViews.sumOf { it.event.points }.coerceIn(0, MAX_HEALTH_SCORE)
+        val autoRest = activeScore >= REST_MODE_THRESHOLD
+        val effectiveRest = autoRest || owner.isManualRest
+        val nextDrop = nextScoreDropFromViews(activeViews)
+
         val inviteGap = remainingCooldownDays(owner.lastInviteEpochDay, INVITE_GAP_DAYS, todayEpochDay)
         val removeToAddGap = remainingCooldownDays(owner.lastRemoveEpochDay, REMOVE_TO_ADD_GAP_DAYS, todayEpochDay)
         val failedInviteGap = remainingCooldownDays(owner.lastFailedInviteEpochDay, FAILED_INVITE_GAP_DAYS, todayEpochDay)
@@ -133,8 +304,12 @@ object GmailHealthEngine {
         }
 
         return GmailHealthSnapshot(
-            score = safeScore,
-            isResting = owner.isResting,
+            score = activeScore,
+            isResting = effectiveRest,
+            isManualRest = owner.isManualRest,
+            isAutoResting = autoRest,
+            activeEvents = activeViews,
+            nextScoreDrop = nextDrop,
             inviteGapDays = inviteGap,
             removeToAddGapDays = removeToAddGap,
             failedInviteGapDays = failedInviteGap,
@@ -146,41 +321,77 @@ object GmailHealthEngine {
     }
 
     /**
-     * ثبت اکشن روی سلامت جیمیل فمیلی.
-     * قانون سخت: رسیدن امتیاز به ۱۰ یا بیشتر فقط حالت استراحت (isResting) را فعال می‌کند و هرگز isLimited را تغییر نمی‌دهد.
+     * ثبت اکشن جدید با برچسب تاریخ امروز در پنجره ۳۰ روزه.
+     * رویدادهای منقضی‌شده (>۳۰ روز) همزمان پاک‌سازی و امتیاز/حالت استراحت همگام‌سازی می‌شوند.
+     * هرگز isLimited یا معلق را تغییر نمی‌دهد.
      */
     fun recordAction(
         owner: FamilyOwnerEntity,
         action: GmailHealthAction,
         todayEpochDay: Long
     ): FamilyOwnerEntity {
-        val newScore = (owner.healthScore.coerceAtLeast(0) + action.points).coerceIn(0, MAX_HEALTH_SCORE)
-        val newResting = owner.isResting || newScore >= REST_MODE_THRESHOLD
+        val activeExisting = activeScoreEventViews(owner, todayEpochDay).map { it.event }
+        val newEvent = OwnerScoreEvent(
+            id = UUID.randomUUID().toString(),
+            epochDay = todayEpochDay,
+            points = action.points,
+            reason = action.eventReason
+        )
+        val combinedEvents = activeExisting + newEvent
+        val syncedScore = combinedEvents.sumOf { it.points }.coerceIn(0, MAX_HEALTH_SCORE)
+        val effectiveRest = syncedScore >= REST_MODE_THRESHOLD || owner.isManualRest
+
+        val baseUpdated = owner.copy(
+            healthScore = syncedScore,
+            isResting = effectiveRest,
+            scoreEventsJson = serializeScoreEvents(combinedEvents)
+        )
 
         return when (action) {
-            GmailHealthAction.SUCCESSFUL_ADD -> owner.copy(
-                healthScore = newScore,
-                isResting = newResting,
+            GmailHealthAction.SUCCESSFUL_ADD -> baseUpdated.copy(
                 lastInviteEpochDay = maxEpoch(owner.lastInviteEpochDay, todayEpochDay)
             )
 
-            GmailHealthAction.FAILED_INVITE -> owner.copy(
-                healthScore = newScore,
-                isResting = newResting,
+            GmailHealthAction.FAILED_INVITE -> baseUpdated.copy(
                 lastFailedInviteEpochDay = maxEpoch(owner.lastFailedInviteEpochDay, todayEpochDay)
             )
 
-            GmailHealthAction.ADMIN_REMOVAL -> owner.copy(
-                healthScore = newScore,
-                isResting = newResting,
+            GmailHealthAction.ADMIN_REMOVAL -> baseUpdated.copy(
                 lastRemoveEpochDay = maxEpoch(owner.lastRemoveEpochDay, todayEpochDay)
             )
 
-            GmailHealthAction.MEMBER_SELF_LEAVE -> owner.copy(
-                healthScore = newScore,
-                isResting = newResting
-            )
+            GmailHealthAction.MEMBER_SELF_LEAVE -> baseUpdated
         }
+    }
+
+    /**
+     * افزودن رویداد امتیاز دستی (حتی برای روزهای گذشته: daysAgo در بازه ۰ تا ۲۹)
+     */
+    fun addManualScoreEvent(
+        owner: FamilyOwnerEntity,
+        points: Int,
+        daysAgo: Int,
+        todayEpochDay: Long,
+        reason: String = ScoreEventReason.MANUAL
+    ): FamilyOwnerEntity {
+        val safePoints = points.coerceIn(1, MAX_HEALTH_SCORE)
+        val safeDaysAgo = daysAgo.coerceIn(0, MAX_PAST_EVENT_DAYS_AGO)
+        val eventDay = todayEpochDay - safeDaysAgo.toLong()
+        val activeExisting = activeScoreEventViews(owner, todayEpochDay).map { it.event }
+        val newEvent = OwnerScoreEvent(
+            id = UUID.randomUUID().toString(),
+            epochDay = eventDay,
+            points = safePoints,
+            reason = ScoreEventReason.normalize(reason)
+        )
+        val updatedEvents = (activeExisting + newEvent).filter { isEventActive(it, todayEpochDay) }
+        val syncedScore = updatedEvents.sumOf { it.points }.coerceIn(0, MAX_HEALTH_SCORE)
+        val effectiveRest = syncedScore >= REST_MODE_THRESHOLD || owner.isManualRest
+        return owner.copy(
+            healthScore = syncedScore,
+            isResting = effectiveRest,
+            scoreEventsJson = serializeScoreEvents(updatedEvents)
+        )
     }
 
     fun applyMemberRemovalReason(
@@ -193,20 +404,33 @@ object GmailHealthEngine {
         MemberRemovalReason.NO_HEALTH_IMPACT -> owner
     }
 
-    fun applyManualCalibration(
+    /**
+     * ذخیره کامل کالیبراسیون دستی (لیست رویدادهای فعال ۳۰ روزه + حالت استراحت دستی + فاصله‌های اطمینان)
+     */
+    fun applyEventsCalibration(
         owner: FamilyOwnerEntity,
         todayEpochDay: Long,
-        healthScore: Int,
-        isResting: Boolean,
+        scoreEvents: List<OwnerScoreEvent>,
+        isManualRest: Boolean,
         inviteRemainingDays: Int,
         removeToAddRemainingDays: Int,
         removeRemainingDays: Int,
         failedInviteRemainingDays: Int
     ): FamilyOwnerEntity {
-        val safeScore = healthScore.coerceIn(0, MAX_HEALTH_SCORE)
+        val prunedEvents = scoreEvents
+            .filter { it.points > 0 && it.epochDay > 0L && isEventActive(it, todayEpochDay) }
+            .map { ev ->
+                ev.copy(
+                    id = ev.id.ifBlank { UUID.randomUUID().toString() },
+                    points = ev.points.coerceIn(1, MAX_HEALTH_SCORE),
+                    reason = ScoreEventReason.normalize(ev.reason)
+                )
+            }
+        val syncedScore = prunedEvents.sumOf { it.points }.coerceIn(0, MAX_HEALTH_SCORE)
+        val effectiveRest = syncedScore >= REST_MODE_THRESHOLD || isManualRest
+
         val inviteDay = epochDayFromManualRemainingDays(todayEpochDay, inviteRemainingDays, INVITE_GAP_DAYS)
         val failedDay = epochDayFromManualRemainingDays(todayEpochDay, failedInviteRemainingDays, FAILED_INVITE_GAP_DAYS)
-
         val removeDayFromAdd = epochDayFromManualRemainingDays(
             todayEpochDay = todayEpochDay,
             manualRemainingDays = removeToAddRemainingDays,
@@ -224,27 +448,97 @@ object GmailHealthEngine {
         }
 
         return owner.copy(
-            healthScore = safeScore,
-            isResting = isResting,
+            healthScore = syncedScore,
+            isResting = effectiveRest,
+            isManualRest = isManualRest,
+            scoreEventsJson = serializeScoreEvents(prunedEvents),
             lastInviteEpochDay = inviteDay,
             lastRemoveEpochDay = resolvedRemoveDay,
             lastFailedInviteEpochDay = failedDay
         )
     }
 
+    /**
+     * حفظ سازگاری با متد کالیبراسیون عددی ساده (ثبت امتیاز کل به صورت یک رویداد دستی امروز)
+     */
+    fun applyManualCalibration(
+        owner: FamilyOwnerEntity,
+        todayEpochDay: Long,
+        healthScore: Int,
+        isResting: Boolean,
+        inviteRemainingDays: Int,
+        removeToAddRemainingDays: Int,
+        removeRemainingDays: Int,
+        failedInviteRemainingDays: Int
+    ): FamilyOwnerEntity {
+        val safeScore = healthScore.coerceIn(0, MAX_HEALTH_SCORE)
+        val events = if (safeScore > 0) {
+            listOf(
+                OwnerScoreEvent(
+                    id = UUID.randomUUID().toString(),
+                    epochDay = todayEpochDay,
+                    points = safeScore,
+                    reason = ScoreEventReason.MANUAL
+                )
+            )
+        } else {
+            emptyList()
+        }
+        val manualRestFlag = isResting && safeScore < REST_MODE_THRESHOLD
+        return applyEventsCalibration(
+            owner = owner,
+            todayEpochDay = todayEpochDay,
+            scoreEvents = events,
+            isManualRest = manualRestFlag,
+            inviteRemainingDays = inviteRemainingDays,
+            removeToAddRemainingDays = removeToAddRemainingDays,
+            removeRemainingDays = removeRemainingDays,
+            failedInviteRemainingDays = failedInviteRemainingDays
+        )
+    }
+
+    /**
+     * رفع استراحت / ریست امتیاز:
+     * اگر resetScore = true باشد یا امتیاز فعال به سقف استراحت (>=10) رسیده باشد،
+     * تمامی رویدادهای فعال پاک و حالت استراحت دستی خاموش می‌شود تا فمیلی فوراً به تب «فعال» برگردد.
+     */
     fun clearRestMode(
         owner: FamilyOwnerEntity,
-        resetScore: Boolean = false
-    ): FamilyOwnerEntity = owner.copy(
-        isResting = false,
-        healthScore = if (resetScore) 0 else owner.healthScore.coerceIn(0, MAX_HEALTH_SCORE)
-    )
+        resetScore: Boolean = true,
+        todayEpochDay: Long = JalaliCalendar.todayEpochDay()
+    ): FamilyOwnerEntity {
+        val activeScore = activeHealthScore(owner, todayEpochDay)
+        val shouldClearEvents = resetScore || activeScore >= REST_MODE_THRESHOLD
+        return if (shouldClearEvents) {
+            owner.copy(
+                healthScore = 0,
+                isResting = false,
+                isManualRest = false,
+                scoreEventsJson = "[]"
+            )
+        } else {
+            val activeEvents = activeScoreEventViews(owner, todayEpochDay).map { it.event }
+            owner.copy(
+                healthScore = activeScore,
+                isResting = false,
+                isManualRest = false,
+                scoreEventsJson = serializeScoreEvents(activeEvents)
+            )
+        }
+    }
 
-    fun matchesFilterTab(owner: FamilyOwnerEntity, tab: OwnerFilterTab): Boolean = when (tab) {
-        OwnerFilterTab.ALL -> true
-        OwnerFilterTab.ACTIVE -> owner.isActive && !owner.isLimited && !owner.isResting
-        OwnerFilterTab.RESTING -> owner.isActive && owner.isResting
-        OwnerFilterTab.FLAGGED -> owner.isActive && owner.isLimited
+    fun matchesFilterTab(
+        owner: FamilyOwnerEntity,
+        tab: OwnerFilterTab,
+        todayEpochDay: Long = JalaliCalendar.todayEpochDay()
+    ): Boolean {
+        val restingNow = isEffectivelyResting(owner, todayEpochDay)
+        return when (tab) {
+            OwnerFilterTab.ALL -> true
+            OwnerFilterTab.ACTIVE -> owner.isActive && !owner.isLimited && !restingNow
+            OwnerFilterTab.RESTING -> owner.isActive && restingNow
+            OwnerFilterTab.FLAGGED -> owner.isActive && owner.isLimited
+        }
     }
 
     private fun maxEpoch(existing: Long?, candidate: Long): Long =

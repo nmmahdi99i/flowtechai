@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -76,8 +75,12 @@ import androidx.compose.ui.window.Dialog
 import com.flowtechai.app.data.db.AccountStatus
 import com.flowtechai.app.data.db.FamilyMemberEntity
 import com.flowtechai.app.data.db.FamilyOwnerEntity
+import com.flowtechai.app.domain.ActiveScoreEventView
 import com.flowtechai.app.domain.GmailHealthEngine
 import com.flowtechai.app.domain.MemberRemovalReason
+import com.flowtechai.app.domain.OwnerScoreEvent
+import com.flowtechai.app.domain.ScoreEventReason
+import java.util.UUID
 import com.flowtechai.app.ui.components.FlowDateSelectorField
 import com.flowtechai.app.ui.components.FlowTextField
 import com.flowtechai.app.ui.components.JalaliDatePickerDialog
@@ -281,10 +284,13 @@ fun AddOrEditOwnerDialog(
                             fontWeight = FontWeight.Bold,
                             color = RestBadgeText
                         )
-                        val scoreFa = JalaliCalendar.toPersianDigits(existing.healthScore.toString())
-                        val restSuffix = if (existing.isResting) " • حالت استراحت" else ""
+                        val liveHealth = remember(existing) {
+                            GmailHealthEngine.evaluate(existing, JalaliCalendar.todayEpochDay())
+                        }
+                        val scoreFa = JalaliCalendar.toPersianDigits(liveHealth.score.toString())
+                        val restSuffix = if (liveHealth.isResting) " • حالت استراحت" else ""
                         Text(
-                            text = "امتیاز فعلی: $scoreFa/۱۰$restSuffix",
+                            text = "امتیاز فعال ۳۰ روزه: $scoreFa/۱۰$restSuffix",
                             fontSize = 10.sp,
                             color = TextSecondary
                         )
@@ -633,15 +639,16 @@ fun OwnerLimitDialog(
 }
 
 /**
- * دیالوگ کالیبراسیون دستی و ثبت سریع امتیاز سلامت، حالت استراحت و فاصله‌های اطمینان جیمیل
+ * دیالوگ کالیبراسیون دستی و تاریخچه پنجره متحرک ۳۰ روزه امتیاز سلامت و فاصله‌های اطمینان جیمیل
  */
 @Composable
 fun OwnerHealthDialog(
     ownerSlot: OwnerWithSlots,
+    todayEpochDay: Long,
     onDismiss: () -> Unit,
     onSaveCalibration: (
-        healthScore: Int,
-        isResting: Boolean,
+        scoreEvents: List<OwnerScoreEvent>,
+        isManualRest: Boolean,
         inviteRemainingDays: Int,
         removeToAddRemainingDays: Int,
         removeRemainingDays: Int,
@@ -651,8 +658,10 @@ fun OwnerHealthDialog(
     val owner = ownerSlot.owner
     val snap = ownerSlot.health
 
-    var scoreText by remember(owner.id) { mutableStateOf(snap.score.toString()) }
-    var isResting by remember(owner.id) { mutableStateOf(snap.isResting) }
+    var draftEvents by remember(owner.id) { mutableStateOf(snap.activeEvents.map { it.event }) }
+    var isManualRest by remember(owner.id) { mutableStateOf(owner.isManualRest) }
+    var manualPointsText by remember(owner.id) { mutableStateOf("1") }
+    var manualDaysAgoText by remember(owner.id) { mutableStateOf("0") }
     var inviteGapText by remember(owner.id) { mutableStateOf(snap.inviteGapDays.toString()) }
     var removeToAddGapText by remember(owner.id) { mutableStateOf(snap.removeToAddGapDays.toString()) }
     var removeGapText by remember(owner.id) { mutableStateOf(snap.removeGapDays.toString()) }
@@ -668,31 +677,103 @@ fun OwnerHealthDialog(
     fun cleanDigits(raw: String): String =
         raw.filter { ch -> ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩' }.take(2)
 
-    val currentScore = parseIntClamped(scoreText, GmailHealthEngine.MAX_HEALTH_SCORE)
-
-    fun applyScoreDelta(delta: Int) {
-        val next = (currentScore + delta).coerceIn(0, GmailHealthEngine.MAX_HEALTH_SCORE)
-        scoreText = next.toString()
-        if (next >= GmailHealthEngine.REST_MODE_THRESHOLD) {
-            isResting = true
-        }
+    val activeViews = remember(draftEvents, todayEpochDay) {
+        draftEvents
+            .mapNotNull { event ->
+                val rem = GmailHealthEngine.daysUntilExpiry(event.epochDay, todayEpochDay)
+                if (rem > 0L && event.points > 0) {
+                    ActiveScoreEventView(
+                        event = event,
+                        daysUntilExpiry = rem.toInt()
+                    )
+                } else null
+            }
+            .sortedWith(compareBy<ActiveScoreEventView> { it.daysUntilExpiry }.thenByDescending { it.event.points })
     }
+    val activeScore = activeViews.sumOf { it.event.points }.coerceIn(0, GmailHealthEngine.MAX_HEALTH_SCORE)
+    val isAutoResting = activeScore >= GmailHealthEngine.REST_MODE_THRESHOLD
+    val isEffectivelyResting = isAutoResting || isManualRest
+    val nextDrop = remember(activeViews) { GmailHealthEngine.nextScoreDropFromViews(activeViews) }
 
+    val parsedManualPoints = parseIntClamped(manualPointsText, 20)
+    val parsedManualDaysAgo = parseIntClamped(manualDaysAgoText, GmailHealthEngine.MAX_PAST_EVENT_DAYS_AGO)
+    val manualExpiryDaysPreview = (GmailHealthEngine.SCORE_EXPIRY_DAYS - parsedManualDaysAgo.toLong()).toInt()
+
+    val scoreBg = when {
+        isEffectivelyResting -> RestBadgeBg
+        activeScore >= GmailHealthEngine.WARN_SCORE_THRESHOLD -> ScoreWarnBg
+        else -> ScoreSafeBg
+    }
+    val scoreBorder = when {
+        isEffectivelyResting -> RestBadgeBorder
+        activeScore >= GmailHealthEngine.WARN_SCORE_THRESHOLD -> ScoreWarnBorder
+        else -> ScoreSafeBorder
+    }
     val scoreColor = when {
-        isResting -> RestBadgeText
-        currentScore >= GmailHealthEngine.WARN_SCORE_THRESHOLD -> ScoreWarnText
+        isEffectivelyResting -> RestBadgeText
+        activeScore >= GmailHealthEngine.WARN_SCORE_THRESHOLD -> ScoreWarnText
         else -> ScoreSafeText
     }
 
     FlowDialogContainer(
-        title = "سلامت، امتیاز و فاصله‌های اطمینان",
-        subtitle = "${owner.ownerEmail} • کالیبراسیون اولیه و ثبت سریع فعالیت‌ها",
+        title = "سلامت، امتیاز ۳۰ روزه و فاصله‌ها",
+        subtitle = "${owner.ownerEmail} • هر امتیاز دقیقاً ۳۰ روز پس از تاریخ ثبت منقضی می‌شود",
         onDismiss = onDismiss
     ) {
-        // بخش ۱: دکمه‌های سریع ثبت رویداد
+        // خلاصه زنده امتیاز فعال ۳۰ روزه و کاهش بعدی
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(13.dp))
+                .background(scoreBg)
+                .border(1.dp, scoreBorder, RoundedCornerShape(13.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "امتیاز فعال: ${JalaliCalendar.toPersianDigits(activeScore.toString())}/۱۰",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = scoreColor
+                )
+                val statusLabel = when {
+                    isAutoResting -> "استراحت خودکار (۱۰+)"
+                    isManualRest -> "استراحت دستی"
+                    activeScore >= GmailHealthEngine.WARN_SCORE_THRESHOLD -> "نزدیک سقف"
+                    else -> "وضعیت سالم"
+                }
+                Text(
+                    text = statusLabel,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scoreColor
+                )
+            }
+            if (nextDrop != null) {
+                Text(
+                    text = nextDrop.fullHintText(),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
+                )
+            } else {
+                Text(
+                    text = "بدون امتیاز فعال در پنجره ۳۰ روزه",
+                    fontSize = 10.5.sp,
+                    color = TextMuted
+                )
+            }
+        }
+
+        // بخش ۱: دکمه‌های سریع ثبت رویداد امروز
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "ثبت سریع رویداد (به امتیاز و فاصله‌ها اضافه می‌شود)",
+                text = "ثبت سریع رویداد امروز (انقضا پس از ۳۰ روز)",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextSecondary
@@ -709,7 +790,12 @@ fun OwnerHealthDialog(
                     border = ScoreSafeBorder,
                     textColor = ScoreSafeText,
                     onClick = {
-                        applyScoreDelta(2)
+                        draftEvents = draftEvents + OwnerScoreEvent(
+                            id = UUID.randomUUID().toString(),
+                            epochDay = todayEpochDay,
+                            points = 2,
+                            reason = ScoreEventReason.ADD_SUCCESS
+                        )
                         val cur = parseIntClamped(inviteGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
                         inviteGapText = maxOf(cur, GmailHealthEngine.INVITE_GAP_DAYS).toString()
                     }
@@ -722,7 +808,12 @@ fun OwnerHealthDialog(
                     border = LimitBadgeBorder,
                     textColor = LimitBadgeText,
                     onClick = {
-                        applyScoreDelta(3)
+                        draftEvents = draftEvents + OwnerScoreEvent(
+                            id = UUID.randomUUID().toString(),
+                            epochDay = todayEpochDay,
+                            points = 3,
+                            reason = ScoreEventReason.FAILED_INVITE
+                        )
                         val cur = parseIntClamped(failedInviteGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
                         failedInviteGapText = maxOf(cur, GmailHealthEngine.FAILED_INVITE_GAP_DAYS).toString()
                     }
@@ -740,7 +831,12 @@ fun OwnerHealthDialog(
                     border = DangerRose.copy(alpha = 0.55f),
                     textColor = DangerRose,
                     onClick = {
-                        applyScoreDelta(4)
+                        draftEvents = draftEvents + OwnerScoreEvent(
+                            id = UUID.randomUUID().toString(),
+                            epochDay = todayEpochDay,
+                            points = 4,
+                            reason = ScoreEventReason.ADMIN_REMOVE
+                        )
                         val curAdd = parseIntClamped(removeToAddGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
                         val curRem = parseIntClamped(removeGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
                         removeToAddGapText = maxOf(curAdd, GmailHealthEngine.REMOVE_TO_ADD_GAP_DAYS).toString()
@@ -755,7 +851,12 @@ fun OwnerHealthDialog(
                     border = CooldownChipBorder,
                     textColor = CooldownChipText,
                     onClick = {
-                        applyScoreDelta(2)
+                        draftEvents = draftEvents + OwnerScoreEvent(
+                            id = UUID.randomUUID().toString(),
+                            epochDay = todayEpochDay,
+                            points = 2,
+                            reason = ScoreEventReason.SELF_LEAVE
+                        )
                     }
                 )
             }
@@ -763,7 +864,78 @@ fun OwnerHealthDialog(
 
         HorizontalDivider(color = FlowDivider)
 
-        // بخش ۲: تنظیم دستی امتیاز فعلی + استپر + ریست به ۰
+        // بخش ۲: افزودن رویداد امتیاز دستی / گذشته (کالیبراسیون اولیه دقیق)
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(
+                text = "افزودن امتیاز دستی / کالیبراسیون رویداد گذشته",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FlowTextField(
+                    value = manualPointsText,
+                    onValueChange = { manualPointsText = cleanDigits(it) },
+                    label = "امتیاز (۱ تا ۲۰)",
+                    placeholder = "1",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f)
+                )
+                FlowTextField(
+                    value = manualDaysAgoText,
+                    onValueChange = { manualDaysAgoText = cleanDigits(it) },
+                    label = "چند روز پیش ثبت شده؟",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1.25f)
+                )
+            }
+            val whenLabel = when (parsedManualDaysAgo) {
+                0 -> "امروز"
+                1 -> "دیروز"
+                else -> "${JalaliCalendar.toPersianDigits(parsedManualDaysAgo.toString())} روز پیش"
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$whenLabel • انقضا پس از ${JalaliCalendar.toPersianDigits(manualExpiryDaysPreview.toString())} روز",
+                    fontSize = 10.5.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    enabled = parsedManualPoints in 1..20,
+                    onClick = {
+                        draftEvents = draftEvents + OwnerScoreEvent(
+                            id = UUID.randomUUID().toString(),
+                            epochDay = todayEpochDay - parsedManualDaysAgo.toLong(),
+                            points = parsedManualPoints,
+                            reason = ScoreEventReason.MANUAL
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentPurple,
+                        contentColor = OnGradient
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("ثبت امتیاز", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        HorizontalDivider(color = FlowDivider)
+
+        // بخش ۳: تاریخچه امتیازهای فعال ۳۰ روزه با امکان حذف تکی یا ریست کلی
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -771,90 +943,92 @@ fun OwnerHealthDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "امتیاز فعالیت فعلی (سقف استراحت: ۱۰)",
+                    text = "امتیازهای فعال (${JalaliCalendar.toPersianDigits(activeViews.size.toString())} مورد)",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(SurfaceInset)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
-                        .clickable {
-                            scoreText = "0"
-                            isResting = false
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "ریست امتیاز به ۰",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AccentBlue
-                    )
+                if (activeViews.isNotEmpty() || isManualRest) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DangerRose.copy(alpha = if (IsDarkTheme) 0.16f else 0.1f))
+                            .border(1.dp, DangerRose.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                draftEvents = emptyList()
+                                isManualRest = false
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "ریست همه امتیازها",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DangerRose
+                        )
+                    }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SurfaceInset)
-                        .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
-                        .clickable {
-                            val next = (currentScore - 1).coerceAtLeast(0)
-                            scoreText = next.toString()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "کاهش امتیاز", tint = TextPrimary, modifier = Modifier.size(18.dp))
-                }
-
-                FlowTextField(
-                    value = scoreText,
-                    onValueChange = { raw ->
-                        val cleaned = cleanDigits(raw)
-                        scoreText = cleaned
-                        val parsed = parseIntClamped(cleaned, GmailHealthEngine.MAX_HEALTH_SCORE)
-                        if (parsed >= GmailHealthEngine.REST_MODE_THRESHOLD) {
-                            isResting = true
-                        }
-                    },
-                    label = "امتیاز (${JalaliCalendar.toPersianDigits(currentScore.toString())}/۱۰)",
-                    placeholder = "0",
-                    keyboardType = KeyboardType.Number,
-                    modifier = Modifier.weight(1f)
+            if (activeViews.isEmpty()) {
+                Text(
+                    text = "هیچ امتیاز فعالی در ۳۰ روز اخیر وجود ندارد.",
+                    fontSize = 11.sp,
+                    color = TextMuted
                 )
-
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(scoreColor.copy(alpha = if (IsDarkTheme) 0.2f else 0.14f))
-                        .border(1.dp, scoreColor.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .clickable { applyScoreDelta(1) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "افزایش امتیاز", tint = scoreColor, modifier = Modifier.size(18.dp))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    activeViews.forEach { view ->
+                        val ptsFa = JalaliCalendar.toPersianDigits(view.event.points.toString())
+                        val remFa = JalaliCalendar.toPersianDigits(view.daysUntilExpiry.toString())
+                        val reasonLabel = ScoreEventReason.persianLabel(view.event.reason)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SurfaceInset)
+                                .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
+                                .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "+$ptsFa $reasonLabel • $remFa روز تا کاهش",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    draftEvents = draftEvents.filterNot { it.id == view.event.id }
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "حذف این امتیاز",
+                                    tint = DangerRose,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // بخش ۳: سوییچ حالت استراحت (جدا از لیمیت/معلق)
+        // بخش ۴: سوییچ حالت استراحت دستی (جدا از استراحت خودکار امتیاز ۱۰+)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (isResting) RestBadgeBg else SurfaceInset)
+                .background(if (isEffectivelyResting) RestBadgeBg else SurfaceInset)
                 .border(
                     1.dp,
-                    if (isResting) RestBadgeBorder else GlassBorder,
+                    if (isEffectivelyResting) RestBadgeBorder else GlassBorder,
                     RoundedCornerShape(12.dp)
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -869,26 +1043,30 @@ fun OwnerHealthDialog(
                 Icon(
                     imageVector = Icons.Rounded.Bedtime,
                     contentDescription = null,
-                    tint = if (isResting) RestBadgeText else TextSecondary,
+                    tint = if (isEffectivelyResting) RestBadgeText else TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = "حالت استراحت (Rest Mode)",
+                        text = "قفل دستی حالت استراحت",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isResting) RestBadgeText else TextPrimary
+                        color = if (isEffectivelyResting) RestBadgeText else TextPrimary
                     )
                     Text(
-                        text = "جدا از فلگ/معلق • با امتیاز ۱۰ خودکار روشن می‌شود",
+                        text = if (isAutoResting) {
+                            "استراحت خودکار فعال است (با انقضای امتیاز زیر ۱۰ خودکار خارج می‌شود)"
+                        } else {
+                            "جدا از فلگ/معلق • با امتیاز ۱۰+ خودکار روشن می‌شود"
+                        },
                         fontSize = 10.sp,
                         color = TextMuted
                     )
                 }
             }
             Switch(
-                checked = isResting,
-                onCheckedChange = { isResting = it },
+                checked = isManualRest,
+                onCheckedChange = { isManualRest = it },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = OnGradient,
                     checkedTrackColor = AccentPurple,
@@ -901,7 +1079,7 @@ fun OwnerHealthDialog(
 
         HorizontalDivider(color = FlowDivider)
 
-        // بخش ۴: کالیبراسیون دستی فاصله‌های اطمینان (۰ تا ۳۰ روز)
+        // بخش ۵: کالیبراسیون دستی فاصله‌های اطمینان (۰ تا ۳۰ روز)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -993,8 +1171,8 @@ fun OwnerHealthDialog(
             Button(
                 onClick = {
                     onSaveCalibration(
-                        parseIntClamped(scoreText, GmailHealthEngine.MAX_HEALTH_SCORE),
-                        isResting,
+                        activeViews.map { it.event },
+                        isManualRest,
                         parseIntClamped(inviteGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS),
                         parseIntClamped(removeToAddGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS),
                         parseIntClamped(removeGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS),
@@ -1107,7 +1285,7 @@ fun OwnerAddWarningDialog(
                     )
                 }
 
-                if (owner.isResting) {
+                if (health.isResting) {
                     val scoreFa = JalaliCalendar.toPersianDigits(health.score.toString())
                     WarningAlertPill(
                         text = "حالت استراحت فعال است (امتیاز $scoreFa/۱۰)",
@@ -1289,7 +1467,7 @@ private fun OwnerCompactSummaryCard(
     val borderCol = when {
         isSelected -> AccentBlue
         owner.isLimited -> LimitBadgeBorder
-        owner.isResting -> RestBadgeBorder
+        health.isResting -> RestBadgeBorder
         else -> GlassBorder
     }
     val bgCol = when {
@@ -1299,7 +1477,7 @@ private fun OwnerCompactSummaryCard(
     val dotColor = when {
         !owner.isActive -> DangerRose
         owner.isLimited -> LimitBadgeText
-        owner.isResting -> RestBadgeText
+        health.isResting -> RestBadgeText
         else -> ProfitGreen
     }
 
@@ -1393,17 +1571,17 @@ private fun OwnerCompactSummaryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val scoreBg = when {
-                owner.isResting -> RestBadgeBg
+                health.isResting -> RestBadgeBg
                 health.isWarningScore -> ScoreWarnBg
                 else -> ScoreSafeBg
             }
             val scoreTextColor = when {
-                owner.isResting -> RestBadgeText
+                health.isResting -> RestBadgeText
                 health.isWarningScore -> ScoreWarnText
                 else -> ScoreSafeText
             }
             MiniStatusChip(
-                text = if (owner.isResting) "استراحت • $scoreFa/۱۰" else "امتیاز $scoreFa/۱۰",
+                text = if (health.isResting) "استراحت • $scoreFa/۱۰" else "امتیاز $scoreFa/۱۰",
                 bg = scoreBg,
                 textColor = scoreTextColor
             )
