@@ -46,7 +46,17 @@ data class FamilyOwnerEntity(
     @SerializedName("limitDurationDays")
     val limitDurationDays: Int = 30,
     @SerializedName("limitEndTimestamp")
-    val limitEndTimestamp: Long? = null
+    val limitEndTimestamp: Long? = null,
+    @SerializedName("healthScore")
+    val healthScore: Int = 0,
+    @SerializedName("isResting")
+    val isResting: Boolean = false,
+    @SerializedName("lastInviteEpochDay")
+    val lastInviteEpochDay: Long? = null,
+    @SerializedName("lastRemoveEpochDay")
+    val lastRemoveEpochDay: Long? = null,
+    @SerializedName("lastFailedInviteEpochDay")
+    val lastFailedInviteEpochDay: Long? = null
 ) {
     fun remainingLimitDays(todayEpochDay: Long): Long? {
         if (!isLimited) return null

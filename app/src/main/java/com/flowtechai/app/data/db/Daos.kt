@@ -18,6 +18,9 @@ interface FamilyDao {
     @Query("SELECT * FROM family_owners")
     suspend fun getAllOwnersOnce(): List<FamilyOwnerEntity>
 
+    @Query("SELECT * FROM family_owners WHERE id = :ownerId LIMIT 1")
+    suspend fun getOwnerById(ownerId: Long): FamilyOwnerEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOwner(owner: FamilyOwnerEntity): Long
 

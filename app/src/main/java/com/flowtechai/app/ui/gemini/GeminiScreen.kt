@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,18 +32,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -74,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,13 +88,20 @@ import androidx.compose.ui.unit.sp
 import com.flowtechai.app.data.db.AccountStatus
 import com.flowtechai.app.data.db.FamilyOwnerEntity
 import com.flowtechai.app.data.db.ReplacementLogEntity
+import com.flowtechai.app.domain.GmailHealthAction
+import com.flowtechai.app.domain.GmailHealthEngine
 import com.flowtechai.app.domain.InvoicePayload
+import com.flowtechai.app.domain.MemberRemovalReason
+import com.flowtechai.app.domain.OwnerFilterTab
 import com.flowtechai.app.ui.components.ConfirmDeleteDialog
 import com.flowtechai.app.ui.theme.AccentBlue
 import com.flowtechai.app.ui.theme.AccentCyan
 import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgCard
 import com.flowtechai.app.ui.theme.BgDeep
+import com.flowtechai.app.ui.theme.CooldownChipBg
+import com.flowtechai.app.ui.theme.CooldownChipBorder
+import com.flowtechai.app.ui.theme.CooldownChipText
 import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.FlowAccentBrush
 import com.flowtechai.app.ui.theme.FlowDivider
@@ -100,9 +114,18 @@ import com.flowtechai.app.ui.theme.LimitBadgeText
 import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.RestBadgeBg
+import com.flowtechai.app.ui.theme.RestBadgeBorder
+import com.flowtechai.app.ui.theme.RestBadgeText
 import com.flowtechai.app.ui.theme.RetestBadgeBg
 import com.flowtechai.app.ui.theme.RetestBadgeBorder
 import com.flowtechai.app.ui.theme.RetestBadgeText
+import com.flowtechai.app.ui.theme.ScoreSafeBg
+import com.flowtechai.app.ui.theme.ScoreSafeBorder
+import com.flowtechai.app.ui.theme.ScoreSafeText
+import com.flowtechai.app.ui.theme.ScoreWarnBg
+import com.flowtechai.app.ui.theme.ScoreWarnBorder
+import com.flowtechai.app.ui.theme.ScoreWarnText
 import com.flowtechai.app.ui.theme.SuccessChipBg
 import com.flowtechai.app.ui.theme.SuccessChipBorder
 import com.flowtechai.app.ui.theme.SuccessChipText
@@ -121,6 +144,8 @@ fun GeminiScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var subTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedFilterOrdinal by rememberSaveable { mutableIntStateOf(OwnerFilterTab.ALL.ordinal) }
+    val selectedFilterTab = OwnerFilterTab.entries.getOrElse(selectedFilterOrdinal) { OwnerFilterTab.ALL }
     var isCompactGridView by rememberSaveable { mutableStateOf(false) }
 
     var showAddOwnerDialog by remember { mutableStateOf(false) }
@@ -128,12 +153,16 @@ fun GeminiScreen(
     var deletingOwner by remember { mutableStateOf<OwnerWithSlots?>(null) }
     var bulkMigratingOwner by remember { mutableStateOf<OwnerWithSlots?>(null) }
     var managingLimitOwnerId by remember { mutableStateOf<Long?>(null) }
-    var pendingLimitedAddMemberOwner by remember { mutableStateOf<OwnerWithSlots?>(null) }
+    var managingHealthOwnerId by remember { mutableStateOf<Long?>(null) }
+    var pendingAddWarningOwnerId by remember { mutableStateOf<Long?>(null) }
     var selectedOwnerIdForSheet by remember { mutableStateOf<Long?>(null) }
 
-    var addMemberOwnerId by remember { mutableStateOf<Long?>(null) }
-    var confirmedLimitedOwnerId by remember { mutableStateOf<Long?>(null) }
+    // تفکیک افزودن عضو از یک Owner مشخص (Fix 1) در برابر دکمه فروش کلی بالا (Fix 2)
+    var preselectedOwnerIdForAdd by remember { mutableStateOf<Long?>(null) }
+    var addMemberInitialOwnerId by remember { mutableStateOf<Long?>(null) }
+    var confirmedWarningOwnerId by remember { mutableStateOf<Long?>(null) }
     var showAddMemberDialog by remember { mutableStateOf(false) }
+
     var selectedMemberForActions by remember { mutableStateOf<MemberUiModel?>(null) }
     var editingMember by remember { mutableStateOf<MemberUiModel?>(null) }
     var renewingMember by remember { mutableStateOf<MemberUiModel?>(null) }
@@ -141,26 +170,54 @@ fun GeminiScreen(
     var refundingMember by remember { mutableStateOf<MemberUiModel?>(null) }
     var deletingMember by remember { mutableStateOf<MemberUiModel?>(null) }
 
-    val requestAddMember: (OwnerWithSlots) -> Unit = { ownerSlot ->
-        if (ownerSlot.owner.isLimited) {
-            pendingLimitedAddMemberOwner = ownerSlot
+    val filteredOwners = remember(state.ownersWithSlots, selectedFilterTab) {
+        GeminiViewModel.filterOwnersByTab(state.ownersWithSlots, selectedFilterTab)
+    }
+
+    val requestAddMemberForSpecificOwner: (OwnerWithSlots) -> Unit = { ownerSlot ->
+        if (ownerSlot.hasAddWarnings) {
+            pendingAddWarningOwnerId = ownerSlot.owner.id
         } else {
-            confirmedLimitedOwnerId = null
-            addMemberOwnerId = ownerSlot.owner.id
+            confirmedWarningOwnerId = null
+            preselectedOwnerIdForAdd = ownerSlot.owner.id
+            addMemberInitialOwnerId = ownerSlot.owner.id
             showAddMemberDialog = true
         }
     }
 
+    val handleQuickFailedInvite: (OwnerWithSlots) -> Unit = { ownerSlot ->
+        val projectedScore = (ownerSlot.owner.healthScore + GmailHealthAction.FAILED_INVITE.points)
+            .coerceAtMost(GmailHealthEngine.MAX_HEALTH_SCORE)
+        val enteredRest = !ownerSlot.owner.isResting && projectedScore >= GmailHealthEngine.REST_MODE_THRESHOLD
+        viewModel.recordOwnerHealthAction(ownerSlot.owner, GmailHealthAction.FAILED_INVITE)
+        val scoreFa = JalaliCalendar.toPersianDigits(projectedScore.toString())
+        val msg = if (enteredRest) {
+            "دعوت ناموفق ثبت شد (+۳ • فاصله ۵ روز) • فمیلی وارد حالت استراحت شد (امتیاز $scoreFa/۱۰)"
+        } else {
+            "دعوت ناموفق ثبت شد (+۳ امتیاز • فاصله ۵ روزه فعال شد)"
+        }
+        onShowMessage(msg)
+    }
+
     if (showAddOwnerDialog || editingOwner != null) {
+        val currentEditing = editingOwner
         AddOrEditOwnerDialog(
-            existing = editingOwner,
+            existing = currentEditing,
             onDismiss = {
                 showAddOwnerDialog = false
                 editingOwner = null
             },
+            onOpenHealthSetup = if (currentEditing != null) {
+                {
+                    val targetId = currentEditing.id
+                    showAddOwnerDialog = false
+                    editingOwner = null
+                    managingHealthOwnerId = targetId
+                }
+            } else null,
             onSave = { email, label, cost, slots, createdDay, isActive, notes, isLimited, limitDurationDays ->
                 viewModel.saveOwner(
-                    existing = editingOwner,
+                    existing = currentEditing,
                     ownerEmail = email,
                     label = label,
                     ownerCost = cost,
@@ -171,7 +228,7 @@ fun GeminiScreen(
                     isLimited = isLimited,
                     limitDurationDays = limitDurationDays
                 )
-                onShowMessage(if (editingOwner == null) "Family Owner جدید اضافه شد" else "اطلاعات فمیلی ذخیره شد")
+                onShowMessage(if (currentEditing == null) "Family Owner جدید اضافه شد" else "اطلاعات فمیلی ذخیره شد")
                 showAddOwnerDialog = false
                 editingOwner = null
             }
@@ -189,6 +246,20 @@ fun GeminiScreen(
         val targetId = managingLimitOwnerId
         if (targetId != null && state.ownersWithSlots.none { it.owner.id == targetId }) {
             managingLimitOwnerId = null
+        }
+    }
+
+    LaunchedEffect(managingHealthOwnerId, state.ownersWithSlots) {
+        val targetId = managingHealthOwnerId
+        if (targetId != null && state.ownersWithSlots.none { it.owner.id == targetId }) {
+            managingHealthOwnerId = null
+        }
+    }
+
+    LaunchedEffect(pendingAddWarningOwnerId, state.ownersWithSlots) {
+        val targetId = pendingAddWarningOwnerId
+        if (targetId != null && state.ownersWithSlots.none { it.owner.id == targetId }) {
+            pendingAddWarningOwnerId = null
         }
     }
 
@@ -214,15 +285,41 @@ fun GeminiScreen(
         )
     }
 
-    pendingLimitedAddMemberOwner?.let { target ->
-        LimitedOwnerWarningDialog(
-            ownerEmail = target.owner.ownerEmail,
-            remainingDays = target.limitRemainingDays,
-            onDismiss = { pendingLimitedAddMemberOwner = null },
+    val managingHealthOwner = managingHealthOwnerId?.let { targetId ->
+        state.ownersWithSlots.firstOrNull { it.owner.id == targetId }
+    }
+    managingHealthOwner?.let { target ->
+        OwnerHealthDialog(
+            ownerSlot = target,
+            onDismiss = { managingHealthOwnerId = null },
+            onSaveCalibration = { score, isResting, inviteDays, remToAddDays, remDays, failedDays ->
+                viewModel.saveOwnerHealthCalibration(
+                    owner = target.owner,
+                    healthScore = score,
+                    isResting = isResting,
+                    inviteRemainingDays = inviteDays,
+                    removeToAddRemainingDays = remToAddDays,
+                    removeRemainingDays = remDays,
+                    failedInviteRemainingDays = failedDays
+                )
+                managingHealthOwnerId = null
+                onShowMessage("تنظیمات سلامت و فاصله‌های اطمینان ذخیره شد")
+            }
+        )
+    }
+
+    val pendingWarningOwner = pendingAddWarningOwnerId?.let { targetId ->
+        state.ownersWithSlots.firstOrNull { it.owner.id == targetId }
+    }
+    pendingWarningOwner?.let { target ->
+        OwnerAddWarningDialog(
+            ownerSlot = target,
+            onDismiss = { pendingAddWarningOwnerId = null },
             onProceed = {
-                confirmedLimitedOwnerId = target.owner.id
-                addMemberOwnerId = target.owner.id
-                pendingLimitedAddMemberOwner = null
+                confirmedWarningOwnerId = target.owner.id
+                preselectedOwnerIdForAdd = target.owner.id
+                addMemberInitialOwnerId = target.owner.id
+                pendingAddWarningOwnerId = null
                 showAddMemberDialog = true
             }
         )
@@ -237,11 +334,22 @@ fun GeminiScreen(
             onDismiss = { selectedOwnerIdForSheet = null },
             onAddMember = {
                 selectedOwnerIdForSheet = null
-                requestAddMember(sheetOwner)
+                requestAddMemberForSpecificOwner(sheetOwner)
             },
             onBulkMigrate = {
                 selectedOwnerIdForSheet = null
                 bulkMigratingOwner = sheetOwner
+            },
+            onManageHealth = {
+                selectedOwnerIdForSheet = null
+                managingHealthOwnerId = sheetOwner.owner.id
+            },
+            onQuickFailedInvite = {
+                handleQuickFailedInvite(sheetOwner)
+            },
+            onClearRestMode = { resetScore ->
+                viewModel.clearOwnerRestMode(sheetOwner.owner, resetScore = resetScore)
+                onShowMessage(if (resetScore) "امتیاز به ۰ ریست و حالت استراحت رفع شد" else "حالت استراحت فمیلی رفع شد")
             },
             onManageLimit = {
                 selectedOwnerIdForSheet = null
@@ -289,7 +397,7 @@ fun GeminiScreen(
             title = "انتقال گروهی (گارانتی)",
             subtitle = "انتقال ${JalaliCalendar.toPersianDigits(target.activeMembers.size.toString())} عضو فعال از ${target.owner.ownerEmail} بدون تغییر تاریخ شروع",
             currentOwnerId = target.owner.id,
-            availableOwners = state.activeOwners,
+            availableOwnerSlots = state.ownersWithSlots,
             showDeactivateOldOption = true,
             onDismiss = { bulkMigratingOwner = null },
             onConfirm = { targetId, newEmail, newLabel, newCost, repCost, repDay, reason, deactivateOld ->
@@ -323,23 +431,32 @@ fun GeminiScreen(
             renewingMember != null -> "تمدید سریع اشتراک جمنای"
             else -> "ثبت فروش جمنای فمیلی"
         }
-        val allOwnersList = state.ownersWithSlots.map { it.owner }
-        if (allOwnersList.isNotEmpty()) {
+        val lockedPreselectedOwner = if (editingMember == null && renewingMember == null) {
+            preselectedOwnerIdForAdd?.let { targetId ->
+                state.ownersWithSlots.firstOrNull { it.owner.id == targetId }
+            }
+        } else null
+
+        if (state.ownersWithSlots.isNotEmpty()) {
             AddOrEditMemberDialog(
                 title = dialogTitle,
-                owners = allOwnersList,
-                initialOwnerId = addMemberOwnerId ?: editingMember?.member?.ownerId ?: renewingMember?.member?.ownerId,
-                confirmedLimitedOwnerId = confirmedLimitedOwnerId,
+                ownerSlots = state.ownersWithSlots,
+                preselectedOwner = lockedPreselectedOwner,
+                initialOwnerId = addMemberInitialOwnerId ?: editingMember?.member?.ownerId ?: renewingMember?.member?.ownerId,
+                confirmedWarningOwnerId = confirmedWarningOwnerId,
                 existingForEdit = editingMember?.member,
                 prefillForRenew = renewingMember?.member,
+                todayEpochDay = state.todayEpochDay,
                 onDismiss = {
                     showAddMemberDialog = false
-                    addMemberOwnerId = null
-                    confirmedLimitedOwnerId = null
+                    preselectedOwnerIdForAdd = null
+                    addMemberInitialOwnerId = null
+                    confirmedWarningOwnerId = null
                     editingMember = null
                     renewingMember = null
                 },
-                onSave = { ownerId, email, tg, name, price, cost, duration, startDay, notes, hasWarranty, warrantyDays ->
+                onSave = { ownerId, email, tg, name, price, cost, duration, startDay, notes, hasWarranty, warrantyDays, recordHealthInvite ->
+                    val targetOwnerBefore = state.ownersWithSlots.firstOrNull { it.owner.id == ownerId }?.owner
                     viewModel.saveMember(
                         existing = editingMember?.member,
                         ownerId = ownerId,
@@ -352,17 +469,26 @@ fun GeminiScreen(
                         startEpochDay = startDay,
                         notes = notes,
                         hasWarranty = hasWarranty,
-                        warrantyDays = warrantyDays
+                        warrantyDays = warrantyDays,
+                        recordHealthInvite = recordHealthInvite
                     )
+                    val enteredRest = editingMember == null &&
+                        recordHealthInvite &&
+                        targetOwnerBefore != null &&
+                        !targetOwnerBefore.isResting &&
+                        (targetOwnerBefore.healthScore + GmailHealthAction.SUCCESSFUL_ADD.points) >= GmailHealthEngine.REST_MODE_THRESHOLD
+
                     val msg = when {
                         editingMember != null -> "اکانت ممبر ویرایش شد"
                         renewingMember != null -> "اشتراک برای دوره جدید تمدید شد"
+                        enteredRest -> "اکانت ثبت شد • فمیلی به امتیاز ۱۰ رسید و وارد حالت استراحت شد"
                         else -> "اکانت جمنای فمیلی با موفقیت ثبت شد"
                     }
                     onShowMessage(msg)
                     showAddMemberDialog = false
-                    addMemberOwnerId = null
-                    confirmedLimitedOwnerId = null
+                    preselectedOwnerIdForAdd = null
+                    addMemberInitialOwnerId = null
+                    confirmedWarningOwnerId = null
                     editingMember = null
                     renewingMember = null
                 }
@@ -411,7 +537,7 @@ fun GeminiScreen(
             title = "جایگزینی تکی گارانتی",
             subtitle = "انتقال ${item.member.memberEmail} به فمیلی جدید بدون ریست شدن تاریخ شروع",
             currentOwnerId = item.member.ownerId,
-            availableOwners = state.activeOwners,
+            availableOwnerSlots = state.ownersWithSlots,
             showDeactivateOldOption = false,
             onDismiss = { replacingSingleMember = null },
             onConfirm = { targetId, newEmail, newLabel, newCost, repCost, repDay, reason, _ ->
@@ -433,26 +559,39 @@ fun GeminiScreen(
     }
 
     refundingMember?.let { item ->
+        val ownerSlot = state.ownersWithSlots.firstOrNull { it.owner.id == item.member.ownerId }
         RefundMemberDialog(
             item = item,
+            ownerSlot = ownerSlot,
             onDismiss = { refundingMember = null },
-            onConfirm = { refundAmt, stopDay, note ->
-                viewModel.refundMember(item.member, refundAmt, stopDay, note)
+            onConfirm = { refundAmt, stopDay, note, removalReason ->
+                viewModel.refundMember(item.member, refundAmt, stopDay, note, removalReason)
                 refundingMember = null
-                onShowMessage("عودت وجه ثبت و شمارش روزانه متوقف شد")
+                val suffix = when (removalReason) {
+                    MemberRemovalReason.ADMIN_REMOVAL -> " (+۴ امتیاز • فاصله ۷/۱۰ روزه)"
+                    MemberRemovalReason.MEMBER_SELF_LEAVE -> " (+۲ امتیاز لفت ممبر)"
+                    MemberRemovalReason.NO_HEALTH_IMPACT -> ""
+                }
+                onShowMessage("عودت وجه ثبت و شمارش روزانه متوقف شد$suffix")
             }
         )
     }
 
     deletingMember?.let { item ->
-        ConfirmDeleteDialog(
-            title = "حذف اکانت ممبر",
-            message = "آیا از حذف کامل ${item.member.memberEmail} مطمئن هستید؟ درآمد ثبت‌شده این اکانت از گزارش‌ها حذف خواهد شد.",
+        val ownerSlot = state.ownersWithSlots.firstOrNull { it.owner.id == item.member.ownerId }
+        RemoveMemberDialog(
+            item = item,
+            ownerSlot = ownerSlot,
             onDismiss = { deletingMember = null },
-            onConfirm = {
-                viewModel.deleteMember(item.member)
+            onConfirm = { reason ->
+                viewModel.deleteMember(item.member, reason)
                 deletingMember = null
-                onShowMessage("اکانت ممبر حذف شد")
+                val msg = when (reason) {
+                    MemberRemovalReason.ADMIN_REMOVAL -> "ممبر حذف شد (+۴ امتیاز • فاصله ۷/۱۰ روزه ثبت شد)"
+                    MemberRemovalReason.MEMBER_SELF_LEAVE -> "ممبر حذف شد (+۲ امتیاز لفت ممبر ثبت شد)"
+                    MemberRemovalReason.NO_HEALTH_IMPACT -> "اکانت ممبر بدون اثر روی امتیاز حذف شد"
+                }
+                onShowMessage(msg)
             }
         )
     }
@@ -462,6 +601,7 @@ fun GeminiScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // ۱. سربرگ صفحه جمنای
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -477,7 +617,7 @@ fun GeminiScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "مدیریت اسلات‌ها، گارانتی و درآمد روزشمار",
+                        text = "مدیریت اسلات‌ها، سلامت جیمیل و درآمد روزشمار",
                         style = MaterialTheme.typography.labelMedium,
                         color = AccentBlue,
                         maxLines = 1,
@@ -536,13 +676,21 @@ fun GeminiScreen(
                     if (state.ownersWithSlots.isNotEmpty()) {
                         Button(
                             onClick = {
-                                confirmedLimitedOwnerId = null
+                                confirmedWarningOwnerId = null
+                                // دکمه کلی فروش: بدون قفل کردن یک Owner خاص -> نمایش پیکر تک‌ردیفه جستجوپذیر
+                                preselectedOwnerIdForAdd = null
                                 val preferredId = state.ownersWithSlots
-                                    .firstOrNull { it.owner.isActive && !it.isFull && !it.owner.isLimited }?.owner?.id
+                                    .firstOrNull { it.owner.isActive && !it.isFull && !it.hasAddWarnings }?.owner?.id
+                                    ?: state.ownersWithSlots.firstOrNull {
+                                        it.owner.isActive && !it.isFull && !it.owner.isLimited && !it.owner.isResting
+                                    }?.owner?.id
+                                    ?: state.ownersWithSlots.firstOrNull {
+                                        it.owner.isActive && !it.isFull && !it.owner.isLimited
+                                    }?.owner?.id
                                     ?: state.ownersWithSlots.firstOrNull { it.owner.isActive && !it.isFull }?.owner?.id
                                     ?: state.ownersWithSlots.firstOrNull()?.owner?.id
                                 if (preferredId != null) {
-                                    addMemberOwnerId = preferredId
+                                    addMemberInitialOwnerId = preferredId
                                     showAddMemberDialog = true
                                 }
                             },
@@ -562,6 +710,7 @@ fun GeminiScreen(
             }
         }
 
+        // ۲. نوار آمار بالا (همیشه در هر دو نمای لیست استاندارد و شبکه‌ای ۲ ستونه قابل مشاهده)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -578,7 +727,12 @@ fun GeminiScreen(
                         modifier = Modifier.weight(1f),
                         label = "اسلات خالی",
                         value = "${JalaliCalendar.toPersianDigits(state.totalFreeSlots.toString())} جا",
-                        color = ProfitGreen
+                        color = ProfitGreen,
+                        onClick = {
+                            selectedFilterOrdinal = OwnerFilterTab.ACTIVE.ordinal
+                            subTab = 0
+                            if (state.searchQuery.isNotBlank()) viewModel.updateSearchQuery("")
+                        }
                     )
                     GeminiTopStatPill(
                         modifier = Modifier.weight(1f),
@@ -586,7 +740,12 @@ fun GeminiScreen(
                         value = "${JalaliCalendar.toPersianDigits(state.totalSuspendedSlots.toString())} جا",
                         color = LimitBadgeText,
                         containerColor = if (state.totalSuspendedSlots > 0) LimitBadgeBg else SurfaceInset,
-                        borderColor = if (state.totalSuspendedSlots > 0) LimitBadgeBorder else LimitBadgeBorder.copy(alpha = 0.45f)
+                        borderColor = if (state.totalSuspendedSlots > 0) LimitBadgeBorder else LimitBadgeBorder.copy(alpha = 0.45f),
+                        onClick = {
+                            selectedFilterOrdinal = OwnerFilterTab.FLAGGED.ordinal
+                            subTab = 0
+                            if (state.searchQuery.isNotBlank()) viewModel.updateSearchQuery("")
+                        }
                     )
                 }
 
@@ -621,6 +780,23 @@ fun GeminiScreen(
             }
         }
 
+        // ۳. تب‌های فیلتر وضعیت فمیلی‌ها (همه / فعال / حالت استراحت / فلگ شده) با شمارنده زنده
+        item {
+            OwnerFilterTabsRow(
+                selected = selectedFilterTab,
+                allCount = state.allOwnersCount,
+                activeCount = state.activeReadyOwnersCount,
+                restingCount = state.restingOwnersCount,
+                flaggedCount = state.flaggedOwnersCount,
+                onSelect = { tab ->
+                    selectedFilterOrdinal = tab.ordinal
+                    if (subTab != 0) subTab = 0
+                    if (state.searchQuery.isNotBlank()) viewModel.updateSearchQuery("")
+                }
+            )
+        }
+
+        // ۴. جستجوی سریع پشتیبانی
         item {
             OutlinedTextField(
                 value = state.searchQuery,
@@ -701,11 +877,27 @@ fun GeminiScreen(
                                 subtitle = "برای شروع، از دکمه «+ Owner» بالا اولین جیمیل Family Owner را با ۵ اسلات اضافه کنید."
                             )
                         }
+                    } else if (filteredOwners.isEmpty()) {
+                        item {
+                            val (emptyTitle, emptySub) = when (selectedFilterTab) {
+                                OwnerFilterTab.ACTIVE ->
+                                    "هیچ فمیلی فعالِ آماده‌ای نیست" to "در حال حاضر همه فمیلی‌ها در حالت استراحت یا فلگ قرار دارند."
+                                OwnerFilterTab.RESTING ->
+                                    "هیچ فمیلی در حالت استراحت نیست" to "فمیلی‌هایی که امتیازشان به ۱۰ برسد یا دستی روی استراحت گذاشته شوند اینجا نمایش داده می‌شوند."
+                                OwnerFilterTab.FLAGGED ->
+                                    "هیچ فمیلی فلگ / لیمیت نشده است" to "فمیلی‌های لیمیت‌شده تا زمان «رفع لیمیت» در این تب و آمار معلق باقی می‌مانند."
+                                OwnerFilterTab.ALL ->
+                                    "لیست فمیلی‌ها خالی است" to "برای شروع یک Family Owner جدید اضافه کنید."
+                            }
+                            EmptyGeminiCard(title = emptyTitle, subtitle = emptySub)
+                        }
                     } else if (isCompactGridView) {
-                        val rows = state.ownersWithSlots.chunked(2)
+                        val rows = filteredOwners.chunked(2)
                         items(
                             items = rows,
-                            key = { pair -> "grid_row_${pair.firstOrNull()?.owner?.id ?: -1L}_${pair.getOrNull(1)?.owner?.id ?: -1L}" }
+                            key = { pair ->
+                                "grid_${selectedFilterTab.name}_${pair.firstOrNull()?.owner?.id ?: -1L}_${pair.getOrNull(1)?.owner?.id ?: -1L}"
+                            }
                         ) { pair ->
                             val firstItem = pair.firstOrNull()
                             if (firstItem != null) {
@@ -717,7 +909,7 @@ fun GeminiScreen(
                                         ownerSlot = firstItem,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 114.dp),
+                                            .heightIn(min = 128.dp),
                                         onClick = { selectedOwnerIdForSheet = firstItem.owner.id }
                                     )
                                     val secondItem = pair.getOrNull(1)
@@ -726,7 +918,7 @@ fun GeminiScreen(
                                             ownerSlot = secondItem,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 114.dp),
+                                                .heightIn(min = 128.dp),
                                             onClick = { selectedOwnerIdForSheet = secondItem.owner.id }
                                         )
                                     } else {
@@ -736,11 +928,20 @@ fun GeminiScreen(
                             }
                         }
                     } else {
-                        items(state.ownersWithSlots, key = { "owner_${it.owner.id}" }) { ownerSlot ->
+                        items(filteredOwners, key = { "owner_${it.owner.id}" }) { ownerSlot ->
                             OwnerSlotCard(
                                 ownerSlot = ownerSlot,
-                                onAddMember = { requestAddMember(ownerSlot) },
+                                onAddMember = { requestAddMemberForSpecificOwner(ownerSlot) },
                                 onBulkMigrate = { bulkMigratingOwner = ownerSlot },
+                                onManageHealth = { managingHealthOwnerId = ownerSlot.owner.id },
+                                onQuickFailedInvite = { handleQuickFailedInvite(ownerSlot) },
+                                onClearRestMode = { resetScore ->
+                                    viewModel.clearOwnerRestMode(ownerSlot.owner, resetScore = resetScore)
+                                    onShowMessage(
+                                        if (resetScore) "امتیاز به ۰ ریست و حالت استراحت رفع شد"
+                                        else "حالت استراحت فمیلی رفع شد"
+                                    )
+                                },
                                 onManageLimit = { managingLimitOwnerId = ownerSlot.owner.id },
                                 onClearLimit = {
                                     viewModel.clearOwnerLimited(ownerSlot.owner)
@@ -802,13 +1003,15 @@ private fun GeminiTopStatPill(
     value: String,
     color: Color,
     containerColor: Color = SurfaceInset,
-    borderColor: Color = color.copy(alpha = 0.32f)
+    borderColor: Color = color.copy(alpha = 0.32f),
+    onClick: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(containerColor)
             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -829,6 +1032,93 @@ private fun GeminiTopStatPill(
             softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun OwnerFilterTabsRow(
+    selected: OwnerFilterTab,
+    allCount: Int,
+    activeCount: Int,
+    restingCount: Int,
+    flaggedCount: Int,
+    onSelect: (OwnerFilterTab) -> Unit
+) {
+    val items = listOf(
+        Triple(OwnerFilterTab.ALL, allCount, AccentBlue),
+        Triple(OwnerFilterTab.ACTIVE, activeCount, ProfitGreen),
+        Triple(OwnerFilterTab.RESTING, restingCount, RestBadgeText),
+        Triple(OwnerFilterTab.FLAGGED, flaggedCount, LimitBadgeText)
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        items.forEach { (tab, count, accent) ->
+            val isSelected = selected == tab
+            val countFa = JalaliCalendar.toPersianDigits(count.toString())
+            val bgColor = when {
+                isSelected && tab == OwnerFilterTab.RESTING -> RestBadgeBg
+                isSelected && tab == OwnerFilterTab.FLAGGED -> LimitBadgeBg
+                isSelected && tab == OwnerFilterTab.ACTIVE -> SuccessChipBg
+                isSelected -> AccentBlue.copy(alpha = if (IsDarkTheme) 0.22f else 0.14f)
+                else -> SurfaceInset
+            }
+            val borderColor = when {
+                isSelected && tab == OwnerFilterTab.RESTING -> RestBadgeBorder
+                isSelected && tab == OwnerFilterTab.FLAGGED -> LimitBadgeBorder
+                isSelected && tab == OwnerFilterTab.ACTIVE -> SuccessChipBorder
+                isSelected -> AccentBlue
+                else -> GlassBorder
+            }
+            val contentColor = when {
+                isSelected && tab == OwnerFilterTab.RESTING -> RestBadgeText
+                isSelected && tab == OwnerFilterTab.FLAGGED -> LimitBadgeText
+                isSelected && tab == OwnerFilterTab.ACTIVE -> SuccessChipText
+                isSelected -> AccentBlue
+                else -> TextSecondary
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(bgColor)
+                    .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                    .clickable { onSelect(tab) }
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = tab.label,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            if (isSelected) contentColor.copy(alpha = if (IsDarkTheme) 0.22f else 0.14f)
+                            else BgDeep.copy(alpha = 0.65f)
+                        )
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = countFa,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) contentColor else accent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -882,6 +1172,9 @@ private fun OwnerSlotCard(
     ownerSlot: OwnerWithSlots,
     onAddMember: () -> Unit,
     onBulkMigrate: () -> Unit,
+    onManageHealth: () -> Unit,
+    onQuickFailedInvite: () -> Unit,
+    onClearRestMode: (resetScore: Boolean) -> Unit,
     onManageLimit: () -> Unit,
     onClearLimit: () -> Unit,
     onEditOwner: () -> Unit,
@@ -890,6 +1183,7 @@ private fun OwnerSlotCard(
     onIssueInvoice: (MemberUiModel) -> Unit
 ) {
     val owner = ownerSlot.owner
+    val health = ownerSlot.health
     var isExpanded by rememberSaveable(owner.id) { mutableStateOf(false) }
     var showArchived by remember { mutableStateOf(false) }
 
@@ -901,27 +1195,52 @@ private fun OwnerSlotCard(
     val usedFa = JalaliCalendar.toPersianDigits(ownerSlot.usedSlots.toString())
     val maxFa = JalaliCalendar.toPersianDigits(owner.maxSlots.toString())
     val freeFa = JalaliCalendar.toPersianDigits(ownerSlot.freeSlots.toString())
+    val scoreFa = JalaliCalendar.toPersianDigits(health.score.toString())
     val totalMembersCount = ownerSlot.activeMembers.size + ownerSlot.inactiveOrExpiredMembers.size
 
+    val statusDotColor = when {
+        !owner.isActive -> DangerRose
+        owner.isLimited -> LimitBadgeText
+        owner.isResting -> RestBadgeText
+        else -> ProfitGreen
+    }
     val capacityColor = when {
         !owner.isActive -> DangerRose
+        owner.isLimited && ownerSlot.freeSlots > 0 -> LimitBadgeText
         ownerSlot.isFull -> WarningAmber
         else -> ProfitGreen
     }
     val capacityLabel = when {
         !owner.isActive -> "غیرفعال"
+        owner.isLimited && ownerSlot.freeSlots > 0 -> "$freeFa معلق"
         ownerSlot.freeSlots > 0 -> "$freeFa جا خالی"
         else -> "تکمیل"
     }
 
+    val scoreBg = when {
+        owner.isResting -> RestBadgeBg
+        health.isWarningScore -> ScoreWarnBg
+        else -> ScoreSafeBg
+    }
+    val scoreBorder = when {
+        owner.isResting -> RestBadgeBorder
+        health.isWarningScore -> ScoreWarnBorder
+        else -> ScoreSafeBorder
+    }
+    val scoreTextColor = when {
+        owner.isResting -> RestBadgeText
+        health.isWarningScore -> ScoreWarnText
+        else -> ScoreSafeText
+    }
+
     FlowGlassCard(
         modifier = Modifier.fillMaxWidth(),
-        highlight = owner.isActive && !ownerSlot.isFull,
+        highlight = owner.isActive && !ownerSlot.isFull && !owner.isLimited && !owner.isResting,
         cornerRadius = 20.dp,
         contentPadding = 15.dp
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // ردیف اصلی کارت Owner: ایمیل، بج ظرفیت (پر/کل)، دکمه‌های ویرایش/حذف و آیکون کشویی
+            // ردیف اصلی کارت Owner: ایمیل، بج ظرفیت (پر/کل)، دکمه‌های ویرایش/حذف
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -939,7 +1258,7 @@ private fun OwnerSlotCard(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(if (owner.isActive) ProfitGreen else DangerRose)
+                                .background(statusDotColor)
                         )
                         Text(
                             text = owner.ownerEmail,
@@ -1018,41 +1337,126 @@ private fun OwnerSlotCard(
                 }
             }
 
-            // نشانگر وضعیت لیمیت و شمارش معکوس روزانه (بدون تاثیر بر درآمد و سود)
+            // بج امتیاز سلامت + وضعیت استراحت + فاصله‌های اطمینان فعال
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(scoreBg)
+                        .border(1.dp, scoreBorder, RoundedCornerShape(9.dp))
+                        .clickable(onClick = onManageHealth)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (owner.isResting) Icons.Rounded.Bedtime else Icons.Rounded.HealthAndSafety,
+                        contentDescription = null,
+                        tint = scoreTextColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (owner.isResting) "استراحت • $scoreFa/۱۰" else "امتیاز $scoreFa/۱۰",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scoreTextColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                if (health.hasAddCooldown) {
+                    val dFa = JalaliCalendar.toPersianDigits(health.effectiveAddCooldownDays.toString())
+                    val reasonPart = health.effectiveAddCooldownReason?.let { " ($it)" } ?: ""
+                    CooldownStatusChip(
+                        text = "افزودن: $dFa روز$reasonPart",
+                        onClick = onManageHealth
+                    )
+                }
+
+                if (health.hasRemoveCooldown) {
+                    val dFa = JalaliCalendar.toPersianDigits(health.removeGapDays.toString())
+                    CooldownStatusChip(
+                        text = "حذف: $dFa روز",
+                        onClick = onManageHealth
+                    )
+                }
+            }
+
+            // نشانگر وضعیت لیمیت / فلگ و شمارش معکوس روزانه (تا رفع دستی باقی می‌ماند)
             if (owner.isLimited) {
                 OwnerLimitStatusBanner(
                     ownerSlot = ownerSlot,
                     onManageLimit = onManageLimit,
                     onClearLimit = onClearLimit
                 )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(LimitBadgeBg.copy(alpha = if (IsDarkTheme) 0.55f else 0.72f))
-                            .border(1.dp, LimitBadgeBorder.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
-                            .clickable(onClick = onManageLimit)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Block,
-                            contentDescription = "ثبت لیمیت",
-                            tint = LimitBadgeText,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "ثبت لیمیت",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = LimitBadgeText
-                        )
-                    }
+            }
+
+            // ردیف دسترسی سریع سلامت، دعوت ناموفق، رفع استراحت / ریست امتیاز، و ثبت لیمیت
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                QuickOwnerActionChip(
+                    icon = Icons.Rounded.HealthAndSafety,
+                    label = "سلامت و امتیاز",
+                    bg = SurfaceInset,
+                    border = GlassBorder,
+                    textColor = TextPrimary,
+                    iconTint = AccentBlue,
+                    onClick = onManageHealth
+                )
+
+                QuickOwnerActionChip(
+                    icon = Icons.Rounded.ErrorOutline,
+                    label = "دعوت ناموفق +۳",
+                    bg = LimitBadgeBg.copy(alpha = if (IsDarkTheme) 0.55f else 0.72f),
+                    border = LimitBadgeBorder.copy(alpha = 0.65f),
+                    textColor = LimitBadgeText,
+                    iconTint = LimitBadgeText,
+                    onClick = onQuickFailedInvite
+                )
+
+                if (owner.isResting) {
+                    QuickOwnerActionChip(
+                        icon = Icons.Rounded.Refresh,
+                        label = "رفع استراحت",
+                        bg = SuccessChipBg,
+                        border = SuccessChipBorder,
+                        textColor = SuccessChipText,
+                        iconTint = SuccessChipText,
+                        onClick = { onClearRestMode(false) }
+                    )
+                    QuickOwnerActionChip(
+                        icon = Icons.Rounded.RestartAlt,
+                        label = "ریست امتیاز",
+                        bg = RestBadgeBg,
+                        border = RestBadgeBorder,
+                        textColor = RestBadgeText,
+                        iconTint = RestBadgeText,
+                        onClick = { onClearRestMode(true) }
+                    )
+                }
+
+                if (!owner.isLimited) {
+                    QuickOwnerActionChip(
+                        icon = Icons.Rounded.Block,
+                        label = "ثبت لیمیت",
+                        bg = LimitBadgeBg.copy(alpha = if (IsDarkTheme) 0.45f else 0.65f),
+                        border = LimitBadgeBorder.copy(alpha = 0.55f),
+                        textColor = LimitBadgeText,
+                        iconTint = LimitBadgeText,
+                        onClick = onManageLimit
+                    )
                 }
             }
 
@@ -1227,6 +1631,75 @@ private fun OwnerSlotCard(
 }
 
 @Composable
+private fun CooldownStatusChip(
+    text: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(CooldownChipBg)
+            .border(1.dp, CooldownChipBorder, RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Schedule,
+            contentDescription = null,
+            tint = CooldownChipText,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = text,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = CooldownChipText,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun QuickOwnerActionChip(
+    icon: ImageVector,
+    label: String,
+    bg: Color,
+    border: Color,
+    textColor: Color,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun OwnerLimitStatusBanner(
     ownerSlot: OwnerWithSlots,
     onManageLimit: () -> Unit,
@@ -1258,7 +1731,7 @@ private fun OwnerLimitStatusBanner(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = "لیمیت • $remFa روز مانده",
+                    text = "فلگ / لیمیت • $remFa روز مانده",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = LimitBadgeText,
@@ -1274,6 +1747,7 @@ private fun OwnerLimitStatusBanner(
             )
         }
     } else {
+        // پس از اتمام شمارش معکوس همچنان فلگ/معلق باقی می‌ماند تا کاربر «رفع لیمیت» را بزند
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1297,7 +1771,7 @@ private fun OwnerLimitStatusBanner(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = "آماده تست مجدد",
+                    text = "فلگ • آماده تست مجدد",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = RetestBadgeText,
@@ -1351,32 +1825,57 @@ private fun CompactOwnerGridCard(
     onClick: () -> Unit
 ) {
     val owner = ownerSlot.owner
+    val health = ownerSlot.health
     val safeMaxSlots = owner.maxSlots.coerceIn(1, 10)
     val usedFa = JalaliCalendar.toPersianDigits(ownerSlot.usedSlots.toString())
     val maxFa = JalaliCalendar.toPersianDigits(safeMaxSlots.toString())
     val freeFa = JalaliCalendar.toPersianDigits(ownerSlot.freeSlots.toString())
+    val scoreFa = JalaliCalendar.toPersianDigits(health.score.toString())
 
+    val statusDotColor = when {
+        !owner.isActive -> DangerRose
+        owner.isLimited -> LimitBadgeText
+        owner.isResting -> RestBadgeText
+        else -> ProfitGreen
+    }
     val capacityColor = when {
         !owner.isActive -> DangerRose
+        owner.isLimited && ownerSlot.freeSlots > 0 -> LimitBadgeText
         ownerSlot.isFull -> WarningAmber
         else -> ProfitGreen
     }
     val capacityLabel = when {
         !owner.isActive -> "غیرفعال"
-        ownerSlot.freeSlots > 0 -> "$freeFa خالی"
+        owner.isLimited && ownerSlot.freeSlots > 0 -> "$freeFa معلق"
+        ownerSlot.freeSlots > 0 -> "$freeFa جا خالی"
         else -> "تکمیل"
+    }
+    val scoreBg = when {
+        owner.isResting -> RestBadgeBg
+        health.isWarningScore -> ScoreWarnBg
+        else -> ScoreSafeBg
+    }
+    val scoreBorder = when {
+        owner.isResting -> RestBadgeBorder
+        health.isWarningScore -> ScoreWarnBorder
+        else -> ScoreSafeBorder
+    }
+    val scoreTextColor = when {
+        owner.isResting -> RestBadgeText
+        health.isWarningScore -> ScoreWarnText
+        else -> ScoreSafeText
     }
     val primaryTitle = owner.label.ifBlank { owner.ownerEmail }
 
     FlowGlassCard(
         modifier = modifier.clickable(onClick = onClick),
-        highlight = owner.isActive && !ownerSlot.isFull,
+        highlight = owner.isActive && !ownerSlot.isFull && !owner.isLimited && !owner.isResting,
         cornerRadius = 16.dp,
         contentPadding = 11.dp
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             // عنوان / ایمیل Owner (تک‌خطی با ellipsis)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1389,7 +1888,7 @@ private fun CompactOwnerGridCard(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (owner.isActive) ProfitGreen else DangerRose)
+                            .background(statusDotColor)
                     )
                     Text(
                         text = primaryTitle,
@@ -1430,7 +1929,7 @@ private fun CompactOwnerGridCard(
                 }
             }
 
-            // ردیف پایین: ظرفیت (۴/۵) + نشانگر فشرده لیمیت یا وضعیت
+            // ردیف وسط: اسلات (۴/۵) + امتیاز فشرده (۶/۱۰) بدون تداخل و بریدگی
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1438,15 +1937,15 @@ private fun CompactOwnerGridCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(7.dp))
                         .background(capacityColor.copy(alpha = if (IsDarkTheme) 0.16f else 0.12f))
-                        .border(1.dp, capacityColor.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                        .border(1.dp, capacityColor.copy(alpha = 0.42f), RoundedCornerShape(7.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "$usedFa/$maxFa",
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = capacityColor,
                         maxLines = 1,
@@ -1454,60 +1953,115 @@ private fun CompactOwnerGridCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(scoreBg)
+                        .border(1.dp, scoreBorder, RoundedCornerShape(7.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "$scoreFa/۱۰",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scoreTextColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
 
-                when {
-                    ownerSlot.isLimitedActive -> {
-                        val remFa = JalaliCalendar.toPersianDigits((ownerSlot.limitRemainingDays ?: 0L).toString())
-                        Row(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(LimitBadgeBg)
-                                .border(1.dp, LimitBadgeBorder, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.HourglassTop,
-                                contentDescription = null,
-                                tint = LimitBadgeText,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = "لیمیت • $remFa روز",
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = LimitBadgeText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+            // ردیف اختصاصی پایین: بج واضح وضعیت (فلگ / استراحت / فاصله اطمینان / ظرفیت) بدون Clip شدن
+            when {
+                owner.isLimited && owner.isResting -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        CompactGridStatusBadge(
+                            modifier = Modifier.weight(1f),
+                            text = if (ownerSlot.isLimitedActive) {
+                                "فلگ ${JalaliCalendar.toPersianDigits((ownerSlot.limitRemainingDays ?: 0L).toString())}ر"
+                            } else {
+                                "فلگ"
+                            },
+                            bg = if (ownerSlot.isLimitedActive) LimitBadgeBg else RetestBadgeBg,
+                            border = if (ownerSlot.isLimitedActive) LimitBadgeBorder else RetestBadgeBorder,
+                            textColor = if (ownerSlot.isLimitedActive) LimitBadgeText else RetestBadgeText
+                        )
+                        CompactGridStatusBadge(
+                            modifier = Modifier.weight(1f),
+                            text = "استراحت",
+                            bg = RestBadgeBg,
+                            border = RestBadgeBorder,
+                            textColor = RestBadgeText
+                        )
                     }
+                }
 
-                    ownerSlot.isLimitReadyToRetest -> {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(RetestBadgeBg)
-                                .border(1.dp, RetestBadgeBorder, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "آماده تست مجدد",
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = RetestBadgeText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                ownerSlot.isLimitedActive -> {
+                    val remFa = JalaliCalendar.toPersianDigits((ownerSlot.limitRemainingDays ?: 0L).toString())
+                    CompactGridStatusBadge(
+                        modifier = Modifier.fillMaxWidth(),
+                        text = "فلگ • $remFa روز",
+                        bg = LimitBadgeBg,
+                        border = LimitBadgeBorder,
+                        textColor = LimitBadgeText
+                    )
+                }
 
-                    else -> {
+                ownerSlot.isLimitReadyToRetest -> {
+                    CompactGridStatusBadge(
+                        modifier = Modifier.fillMaxWidth(),
+                        text = "فلگ • آماده تست",
+                        bg = RetestBadgeBg,
+                        border = RetestBadgeBorder,
+                        textColor = RetestBadgeText
+                    )
+                }
+
+                owner.isResting -> {
+                    CompactGridStatusBadge(
+                        modifier = Modifier.fillMaxWidth(),
+                        text = "حالت استراحت",
+                        bg = RestBadgeBg,
+                        border = RestBadgeBorder,
+                        textColor = RestBadgeText
+                    )
+                }
+
+                health.hasAddCooldown -> {
+                    val dFa = JalaliCalendar.toPersianDigits(health.effectiveAddCooldownDays.toString())
+                    CompactGridStatusBadge(
+                        modifier = Modifier.fillMaxWidth(),
+                        text = "⏳ فاصله: $dFa روز",
+                        bg = CooldownChipBg,
+                        border = CooldownChipBorder,
+                        textColor = CooldownChipText
+                    )
+                }
+
+                health.hasRemoveCooldown -> {
+                    val dFa = JalaliCalendar.toPersianDigits(health.removeGapDays.toString())
+                    CompactGridStatusBadge(
+                        modifier = Modifier.fillMaxWidth(),
+                        text = "⏳ حذف: $dFa روز",
+                        bg = CooldownChipBg,
+                        border = CooldownChipBorder,
+                        textColor = CooldownChipText
+                    )
+                }
+
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SurfaceInset)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             text = capacityLabel,
                             fontSize = 10.sp,
@@ -1523,6 +2077,34 @@ private fun CompactOwnerGridCard(
     }
 }
 
+@Composable
+private fun CompactGridStatusBadge(
+    modifier: Modifier = Modifier,
+    text: String,
+    bg: Color,
+    border: Color,
+    textColor: Color
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OwnerDetailsBottomSheet(
@@ -1530,6 +2112,9 @@ private fun OwnerDetailsBottomSheet(
     onDismiss: () -> Unit,
     onAddMember: () -> Unit,
     onBulkMigrate: () -> Unit,
+    onManageHealth: () -> Unit,
+    onQuickFailedInvite: () -> Unit,
+    onClearRestMode: (resetScore: Boolean) -> Unit,
     onManageLimit: () -> Unit,
     onClearLimit: () -> Unit,
     onEditOwner: () -> Unit,
@@ -1538,6 +2123,7 @@ private fun OwnerDetailsBottomSheet(
     onIssueInvoice: (MemberUiModel) -> Unit
 ) {
     val owner = ownerSlot.owner
+    val health = ownerSlot.health
     val safeMaxSlots = owner.maxSlots.coerceIn(1, 10)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showArchived by remember(owner.id) { mutableStateOf(false) }
@@ -1545,16 +2131,40 @@ private fun OwnerDetailsBottomSheet(
     val usedFa = JalaliCalendar.toPersianDigits(ownerSlot.usedSlots.toString())
     val maxFa = JalaliCalendar.toPersianDigits(safeMaxSlots.toString())
     val freeFa = JalaliCalendar.toPersianDigits(ownerSlot.freeSlots.toString())
+    val scoreFa = JalaliCalendar.toPersianDigits(health.score.toString())
 
+    val statusDotColor = when {
+        !owner.isActive -> DangerRose
+        owner.isLimited -> LimitBadgeText
+        owner.isResting -> RestBadgeText
+        else -> ProfitGreen
+    }
     val capacityColor = when {
         !owner.isActive -> DangerRose
+        owner.isLimited && ownerSlot.freeSlots > 0 -> LimitBadgeText
         ownerSlot.isFull -> WarningAmber
         else -> ProfitGreen
     }
     val capacityLabel = when {
         !owner.isActive -> "غیرفعال"
+        owner.isLimited && ownerSlot.freeSlots > 0 -> "$freeFa معلق"
         ownerSlot.freeSlots > 0 -> "$freeFa جا خالی"
         else -> "تکمیل"
+    }
+    val scoreBg = when {
+        owner.isResting -> RestBadgeBg
+        health.isWarningScore -> ScoreWarnBg
+        else -> ScoreSafeBg
+    }
+    val scoreBorder = when {
+        owner.isResting -> RestBadgeBorder
+        health.isWarningScore -> ScoreWarnBorder
+        else -> ScoreSafeBorder
+    }
+    val scoreTextColor = when {
+        owner.isResting -> RestBadgeText
+        health.isWarningScore -> ScoreWarnText
+        else -> ScoreSafeText
     }
 
     ModalBottomSheet(
@@ -1590,7 +2200,7 @@ private fun OwnerDetailsBottomSheet(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(if (owner.isActive) ProfitGreen else DangerRose)
+                                .background(statusDotColor)
                         )
                         Text(
                             text = owner.ownerEmail,
@@ -1662,7 +2272,108 @@ private fun OwnerDetailsBottomSheet(
                 }
             }
 
-            // وضعیت لیمیت یا دکمه فعال‌سازی لیمیت
+            // کارت خلاصه سلامت، امتیاز، حالت استراحت و فاصله‌های اطمینان
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scoreBg.copy(alpha = if (IsDarkTheme) 0.55f else 0.65f))
+                    .border(1.dp, scoreBorder, RoundedCornerShape(14.dp))
+                    .padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (owner.isResting) Icons.Rounded.Bedtime else Icons.Rounded.HealthAndSafety,
+                            contentDescription = null,
+                            tint = scoreTextColor,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = if (owner.isResting) "حالت استراحت • امتیاز $scoreFa/۱۰" else "امتیاز سلامت جیمیل: $scoreFa/۱۰",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = scoreTextColor
+                        )
+                    }
+                    Text(
+                        text = "کالیبراسیون",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AccentBlue,
+                        modifier = Modifier.clickable(onClick = onManageHealth)
+                    )
+                }
+
+                if (health.hasAnyCooldown) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        health.activeAddCooldownDetails.forEach { detail ->
+                            Text(
+                                text = "• ${detail.fullLabel}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextPrimary
+                            )
+                        }
+                        health.removeCooldownBannerText()?.let { remText ->
+                            Text(
+                                text = "• $remText",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "بدون فاصله اطمینان فعال • آماده دعوت و مدیریت",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
+
+                if (owner.isResting) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(SuccessChipBg)
+                                .border(1.dp, SuccessChipBorder, RoundedCornerShape(9.dp))
+                                .clickable { onClearRestMode(false) }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("رفع استراحت", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SuccessChipText)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(SurfaceInset)
+                                .border(1.dp, RestBadgeBorder, RoundedCornerShape(9.dp))
+                                .clickable { onClearRestMode(true) }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("ریست امتیاز به ۰", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RestBadgeText)
+                        }
+                    }
+                }
+            }
+
+            // وضعیت لیمیت / فلگ
             if (owner.isLimited) {
                 OwnerLimitStatusBanner(
                     ownerSlot = ownerSlot,
@@ -1671,7 +2382,7 @@ private fun OwnerDetailsBottomSheet(
                 )
             }
 
-            // دکمه‌های عملیاتی سریع فمیلی (دقیقاً مشابه نمای لیست استاندارد)
+            // دکمه‌های عملیاتی سریع فمیلی
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1710,6 +2421,43 @@ private fun OwnerDetailsBottomSheet(
                         Spacer(modifier = Modifier.width(5.dp))
                         Text("انتقال گروهی", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentPurple)
                     }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(RestBadgeBg)
+                        .border(1.dp, RestBadgeBorder, RoundedCornerShape(11.dp))
+                        .clickable(onClick = onManageHealth)
+                        .padding(vertical = 8.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.HealthAndSafety, contentDescription = null, tint = RestBadgeText, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("سلامت و امتیاز", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RestBadgeText)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(LimitBadgeBg)
+                        .border(1.dp, LimitBadgeBorder, RoundedCornerShape(11.dp))
+                        .clickable(onClick = onQuickFailedInvite)
+                        .padding(vertical = 8.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = LimitBadgeText, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("دعوت ناموفق +۳", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = LimitBadgeText)
                 }
             }
 

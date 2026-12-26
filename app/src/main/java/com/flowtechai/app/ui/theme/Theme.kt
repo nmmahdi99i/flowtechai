@@ -106,8 +106,7 @@ private fun buildFlowtechTypography(colors: FlowColorPalette): Typography = Typo
         fontFamily = FlowFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 21.sp,
-        color = colors.textPrimary
+        lineHeight = 21.sp
     ),
     labelMedium = TextStyle(
         fontFamily = FlowFontFamily,

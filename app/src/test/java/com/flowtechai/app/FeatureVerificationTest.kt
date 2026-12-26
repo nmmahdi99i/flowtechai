@@ -9,7 +9,11 @@ import com.flowtechai.app.data.db.QuickProfitEntity
 import com.flowtechai.app.data.db.VpnSaleEntity
 import com.flowtechai.app.domain.DailyLedgerEntry
 import com.flowtechai.app.domain.FinanceEngine
+import com.flowtechai.app.domain.GmailHealthAction
+import com.flowtechai.app.domain.GmailHealthEngine
 import com.flowtechai.app.domain.LedgerItemCategory
+import com.flowtechai.app.domain.MemberRemovalReason
+import com.flowtechai.app.domain.OwnerFilterTab
 import com.flowtechai.app.domain.TimeRangeFilter
 import com.flowtechai.app.ui.dashboard.DashboardViewModel
 import com.flowtechai.app.ui.gemini.GeminiViewModel
@@ -533,5 +537,380 @@ class FeatureVerificationTest {
             expenses = emptyList()
         )
         assertEquals(financeBefore, financeAfter)
+    }
+
+    @Test
+    fun allFourCooldownDurationsDecrementDailyAndEffectiveMaxPicksDominantReason() {
+        val day0 = 20_300L
+        val base = FamilyOwnerEntity(
+            id = 100L,
+            ownerEmail = "cooldown@gmail.com",
+            createdEpochDay = day0 - 30L
+        )
+
+        // 1. Invite cooldown: 3 -> 2 -> 1 -> 0
+        val afterInvite = GmailHealthEngine.recordAction(base, GmailHealthAction.SUCCESSFUL_ADD, day0)
+        assertEquals(3, GmailHealthEngine.evaluate(afterInvite, day0).inviteGapDays)
+        assertEquals(2, GmailHealthEngine.evaluate(afterInvite, day0 + 1L).inviteGapDays)
+        assertEquals(1, GmailHealthEngine.evaluate(afterInvite, day0 + 2L).inviteGapDays)
+        assertEquals(0, GmailHealthEngine.evaluate(afterInvite, day0 + 3L).inviteGapDays)
+        assertEquals(0, GmailHealthEngine.evaluate(afterInvite, day0 + 10L).inviteGapDays)
+
+        // 2. Admin removal cooldown: 10-day remove gap AND 7-day remove-to-add gap
+        val afterRemove = GmailHealthEngine.recordAction(base, GmailHealthAction.ADMIN_REMOVAL, day0)
+        val remDay0 = GmailHealthEngine.evaluate(afterRemove, day0)
+        assertEquals(10, remDay0.removeGapDays)
+        assertEquals(7, remDay0.removeToAddGapDays)
+        assertEquals(7, remDay0.effectiveAddCooldownDays)
+        assertEquals("بعد از حذف", remDay0.effectiveAddCooldownReason)
+
+        val remDay1 = GmailHealthEngine.evaluate(afterRemove, day0 + 1L)
+        assertEquals(9, remDay1.removeGapDays)
+        assertEquals(6, remDay1.removeToAddGapDays)
+
+        val remDay7 = GmailHealthEngine.evaluate(afterRemove, day0 + 7L)
+        assertEquals(3, remDay7.removeGapDays)
+        assertEquals(0, remDay7.removeToAddGapDays)
+        assertEquals(0, remDay7.effectiveAddCooldownDays)
+        assertTrue(remDay7.hasRemoveCooldown)
+        assertFalse(remDay7.hasAddCooldown)
+
+        val remDay10 = GmailHealthEngine.evaluate(afterRemove, day0 + 10L)
+        assertEquals(0, remDay10.removeGapDays)
+        assertEquals(0, remDay10.removeToAddGapDays)
+
+        // 3. Failed invite cooldown: 5 -> 4 -> ... -> 0
+        val afterFailed = GmailHealthEngine.recordAction(base, GmailHealthAction.FAILED_INVITE, day0)
+        assertEquals(5, GmailHealthEngine.evaluate(afterFailed, day0).failedInviteGapDays)
+        assertEquals(4, GmailHealthEngine.evaluate(afterFailed, day0 + 1L).failedInviteGapDays)
+        assertEquals(1, GmailHealthEngine.evaluate(afterFailed, day0 + 4L).failedInviteGapDays)
+        assertEquals(0, GmailHealthEngine.evaluate(afterFailed, day0 + 5L).failedInviteGapDays)
+
+        // 4. Overlapping cooldowns: effectiveAddCooldownDays picks max and dominant reason
+        val overlap = base.copy(
+            lastInviteEpochDay = day0,        // 3 days left on day0
+            lastFailedInviteEpochDay = day0,  // 5 days left on day0
+            lastRemoveEpochDay = day0 - 1L    // 6 days add-gap left on day0, 9 days remove-gap
+        )
+        val snapOverlap = GmailHealthEngine.evaluate(overlap, day0)
+        assertEquals(3, snapOverlap.inviteGapDays)
+        assertEquals(5, snapOverlap.failedInviteGapDays)
+        assertEquals(6, snapOverlap.removeToAddGapDays)
+        assertEquals(9, snapOverlap.removeGapDays)
+        assertEquals(6, snapOverlap.effectiveAddCooldownDays)
+        assertEquals("بعد از حذف", snapOverlap.effectiveAddCooldownReason)
+        assertEquals(3, snapOverlap.activeAddCooldownDetails.size)
+
+        // When failed invite is the longest (5d vs 3d invite vs 2d remove-to-add)
+        val failedDominant = base.copy(
+            lastInviteEpochDay = day0,        // 3d
+            lastFailedInviteEpochDay = day0,  // 5d
+            lastRemoveEpochDay = day0 - 5L    // 2d add, 5d remove
+        )
+        val snapFailedDom = GmailHealthEngine.evaluate(failedDominant, day0)
+        assertEquals(5, snapFailedDom.effectiveAddCooldownDays)
+        assertEquals("بعد از دعوت ناموفق", snapFailedDom.effectiveAddCooldownReason)
+    }
+
+    @Test
+    fun scoringActionsTriggerAutoRestAtTenWithoutFlaggingOrAlteringFinancesOrSuspendedSlots() {
+        val today = 20_400L
+        val owner0 = FamilyOwnerEntity(
+            id = 11L,
+            ownerEmail = "health@gmail.com",
+            ownerCost = 120_000L,
+            maxSlots = 5,
+            createdEpochDay = today - 20L,
+            isActive = true,
+            isLimited = false
+        )
+        val member = FamilyMemberEntity(
+            id = 201L,
+            ownerId = 11L,
+            memberEmail = "cust@gmail.com",
+            salePrice = 300_000L,
+            durationDays = 30,
+            startEpochDay = today - 5L,
+            status = AccountStatus.ACTIVE,
+            invoiceCode = "GM-201"
+        )
+
+        // +2 successful add -> score 2, not resting
+        val s1 = GmailHealthEngine.recordAction(owner0, GmailHealthAction.SUCCESSFUL_ADD, today)
+        assertEquals(2, s1.healthScore)
+        assertFalse(s1.isResting)
+        assertFalse(s1.isLimited)
+        assertEquals(today, s1.lastInviteEpochDay)
+
+        // +2 self-leave -> score 4, NOT setting lastRemoveEpochDay
+        val s2 = GmailHealthEngine.applyMemberRemovalReason(s1, MemberRemovalReason.MEMBER_SELF_LEAVE, today)
+        assertEquals(4, s2.healthScore)
+        assertFalse(s2.isResting)
+        assertNull(s2.lastRemoveEpochDay)
+
+        // +3 failed invite -> score 7 (warning zone, still not resting)
+        val s3 = GmailHealthEngine.recordAction(s2, GmailHealthAction.FAILED_INVITE, today)
+        assertEquals(7, s3.healthScore)
+        assertFalse(s3.isResting)
+        assertTrue(GmailHealthEngine.evaluate(s3, today).isWarningScore)
+        assertEquals(today, s3.lastFailedInviteEpochDay)
+
+        // +4 admin removal -> score 11 >= 10 -> auto isResting = true, isLimited MUST stay false!
+        val s4 = GmailHealthEngine.applyMemberRemovalReason(s3, MemberRemovalReason.ADMIN_REMOVAL, today)
+        assertEquals(11, s4.healthScore)
+        assertTrue(s4.isResting)
+        assertFalse(s4.isLimited)
+        assertEquals(today, s4.lastRemoveEpochDay)
+
+        // NO_HEALTH_IMPACT must leave score & cooldowns untouched
+        val sNoImpact = GmailHealthEngine.applyMemberRemovalReason(s4, MemberRemovalReason.NO_HEALTH_IMPACT, today + 1L)
+        assertEquals(s4, sNoImpact)
+
+        // Financial calculations MUST be 100% identical before & after entering Rest Mode
+        val finBefore = FinanceEngine.computePeriodSummary(
+            filter = TimeRangeFilter.ALL_TIME,
+            todayEpochDay = today,
+            owners = listOf(owner0),
+            members = listOf(member),
+            replacementLogs = emptyList(),
+            vpnSales = emptyList(),
+            customSales = emptyList(),
+            expenses = emptyList()
+        )
+        val finAfterRest = FinanceEngine.computePeriodSummary(
+            filter = TimeRangeFilter.ALL_TIME,
+            todayEpochDay = today,
+            owners = listOf(s4),
+            members = listOf(member),
+            replacementLogs = emptyList(),
+            vpnSales = emptyList(),
+            customSales = emptyList(),
+            expenses = emptyList()
+        )
+        assertEquals(finBefore, finAfterRest)
+
+        // Resting owner's empty slots MUST stay in اسلات خالی (availableFreeSlots), NOT معلق (suspendedFreeSlots)
+        val memberUi = MemberUiModel(
+            member = member,
+            ownerEmail = s4.ownerEmail,
+            ownerLabel = "",
+            remainingDays = member.endEpochDay - today,
+            isActiveToday = true,
+            isExpired = false,
+            isExpiringSoon = false,
+            accruedSoFar = FinanceEngine.memberAccruedUpTo(member, today),
+            dailyRateToday = FinanceEngine.memberEarningOnDay(member, today),
+            replacementCount = 0
+        )
+        val restingCard = OwnerWithSlots(
+            owner = s4,
+            activeMembers = listOf(memberUi),
+            inactiveOrExpiredMembers = emptyList(),
+            limitRemainingDays = s4.remainingLimitDays(today),
+            health = GmailHealthEngine.evaluate(s4, today)
+        )
+        val slotSummary = GeminiViewModel.computeSlotSummary(listOf(restingCard), listOf(memberUi))
+        assertEquals(1, slotSummary.activeMembersCount)
+        assertEquals(4, slotSummary.availableFreeSlots)
+        assertEquals(0, slotSummary.suspendedFreeSlots)
+    }
+
+    @Test
+    fun manualCalibrationConvertsToEpochDaysAndCountsDownNaturallyNextDay() {
+        val today = 20_500L
+        val owner = FamilyOwnerEntity(
+            id = 12L,
+            ownerEmail = "calibrated@gmail.com",
+            createdEpochDay = today - 50L
+        )
+
+        // Calibrate: score=6, resting=false, invite=2d, removeToAdd=5d, removeGap=8d, failed=4d
+        val calibrated = GmailHealthEngine.applyManualCalibration(
+            owner = owner,
+            todayEpochDay = today,
+            healthScore = 6,
+            isResting = false,
+            inviteRemainingDays = 2,
+            removeToAddRemainingDays = 5,
+            removeRemainingDays = 8,
+            failedInviteRemainingDays = 4
+        )
+
+        val snapToday = GmailHealthEngine.evaluate(calibrated, today)
+        assertEquals(6, snapToday.score)
+        assertFalse(snapToday.isResting)
+        assertEquals(2, snapToday.inviteGapDays)
+        assertEquals(5, snapToday.removeToAddGapDays)
+        assertEquals(8, snapToday.removeGapDays)
+        assertEquals(4, snapToday.failedInviteGapDays)
+        assertEquals(5, snapToday.effectiveAddCooldownDays)
+
+        // Next calendar day: EVERY cooldown decrements by exactly 1
+        val snapTomorrow = GmailHealthEngine.evaluate(calibrated, today + 1L)
+        assertEquals(1, snapTomorrow.inviteGapDays)
+        assertEquals(4, snapTomorrow.removeToAddGapDays)
+        assertEquals(7, snapTomorrow.removeGapDays)
+        assertEquals(3, snapTomorrow.failedInviteGapDays)
+        assertEquals(4, snapTomorrow.effectiveAddCooldownDays)
+
+        // Calibrate residual removal-only gap (0 add gap, 2 remove gap)
+        val remOnly = GmailHealthEngine.applyManualCalibration(
+            owner = owner,
+            todayEpochDay = today,
+            healthScore = 0,
+            isResting = false,
+            inviteRemainingDays = 0,
+            removeToAddRemainingDays = 0,
+            removeRemainingDays = 2,
+            failedInviteRemainingDays = 0
+        )
+        assertNull(remOnly.lastInviteEpochDay)
+        assertNull(remOnly.lastFailedInviteEpochDay)
+        val snapRemOnlyDay0 = GmailHealthEngine.evaluate(remOnly, today)
+        assertEquals(0, snapRemOnlyDay0.removeToAddGapDays)
+        assertEquals(2, snapRemOnlyDay0.removeGapDays)
+        val snapRemOnlyDay1 = GmailHealthEngine.evaluate(remOnly, today + 1L)
+        assertEquals(0, snapRemOnlyDay1.removeToAddGapDays)
+        assertEquals(1, snapRemOnlyDay1.removeGapDays)
+    }
+
+    @Test
+    fun limitedOwnerAndSuspendedSlotsPersistAcrossCalendarDayRollover() {
+        val day1 = 20_600L
+        // 1-day limit set on day1
+        val flaggedOwner = FamilyOwnerEntity(
+            id = 21L,
+            ownerEmail = "flagged@gmail.com",
+            maxSlots = 5,
+            createdEpochDay = day1 - 10L,
+            isActive = true,
+            isLimited = true,
+            limitDurationDays = 1,
+            limitEndTimestamp = FamilyOwnerEntity.computeLimitEndTimestamp(day1, 1)
+        )
+
+        // Day 1: remaining = 1
+        val day1Rem = flaggedOwner.remainingLimitDays(day1)
+        assertEquals(1L, day1Rem)
+        val cardDay1 = OwnerWithSlots(flaggedOwner, emptyList(), emptyList(), day1Rem, GmailHealthEngine.evaluate(flaggedOwner, day1))
+        assertTrue(cardDay1.isLimitedActive)
+        assertEquals(5, GeminiViewModel.computeSlotSummary(listOf(cardDay1), emptyList()).suspendedFreeSlots)
+        assertEquals(0, GeminiViewModel.computeSlotSummary(listOf(cardDay1), emptyList()).availableFreeSlots)
+
+        // Day 2 (next calendar day: remaining == 0): MUST STILL BE LIMITED & SUSPENDED!
+        val day2 = day1 + 1L
+        val day2Rem = flaggedOwner.remainingLimitDays(day2)
+        assertEquals(0L, day2Rem)
+        assertTrue(flaggedOwner.isLimited)
+        val cardDay2 = OwnerWithSlots(flaggedOwner, emptyList(), emptyList(), day2Rem, GmailHealthEngine.evaluate(flaggedOwner, day2))
+        assertTrue(cardDay2.isLimitReadyToRetest)
+        assertEquals(5, GeminiViewModel.computeSlotSummary(listOf(cardDay2), emptyList()).suspendedFreeSlots)
+        assertEquals(0, GeminiViewModel.computeSlotSummary(listOf(cardDay2), emptyList()).availableFreeSlots)
+
+        // Day 5 (well past expiry: remaining == -3): MUST STILL BE LIMITED & SUSPENDED!
+        val day5 = day1 + 4L
+        val day5Rem = flaggedOwner.remainingLimitDays(day5)
+        assertEquals(-3L, day5Rem)
+        val cardDay5 = OwnerWithSlots(flaggedOwner, emptyList(), emptyList(), day5Rem, GmailHealthEngine.evaluate(flaggedOwner, day5))
+        assertTrue(cardDay5.isLimitReadyToRetest)
+        assertEquals(5, GeminiViewModel.computeSlotSummary(listOf(cardDay5), emptyList()).suspendedFreeSlots)
+        assertEquals(0, GeminiViewModel.computeSlotSummary(listOf(cardDay5), emptyList()).availableFreeSlots)
+    }
+
+    @Test
+    fun legacyV4BackupAndV5BackupWithHealthFieldsRestoreCleanly() {
+        val today = 20_700L
+        val mixedBackupJson = """
+            {
+              "version": 1,
+              "appName": "Flowtechai",
+              "exportedJalaliDate": "1405/09/01",
+              "familyOwners": [
+                {
+                  "id": 1,
+                  "ownerEmail": "v4legacy@gmail.com",
+                  "maxSlots": 5,
+                  "createdEpochDay": 20600,
+                  "isActive": true,
+                  "isLimited": true,
+                  "limitDurationDays": 15,
+                  "limitEndTimestamp": 1798761600000
+                },
+                {
+                  "id": 2,
+                  "ownerEmail": "v5health@gmail.com",
+                  "maxSlots": 5,
+                  "createdEpochDay": 20650,
+                  "isActive": true,
+                  "isLimited": false,
+                  "healthScore": 11,
+                  "isResting": true,
+                  "lastInviteEpochDay": 20699,
+                  "lastRemoveEpochDay": 20698,
+                  "lastFailedInviteEpochDay": 20697
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val payload = Gson().fromJson(mixedBackupJson, FlowtechBackupPayload::class.java)
+        val owners = BackupManager.sanitizeRestoredOwners(payload.familyOwners, today)
+        assertEquals(2, owners.size)
+
+        // Legacy v4 record gets safe zero/null defaults for v5 health columns
+        val v4Owner = owners[0]
+        assertEquals("v4legacy@gmail.com", v4Owner.ownerEmail)
+        assertTrue(v4Owner.isLimited)
+        assertEquals(0, v4Owner.healthScore)
+        assertFalse(v4Owner.isResting)
+        assertNull(v4Owner.lastInviteEpochDay)
+        assertNull(v4Owner.lastRemoveEpochDay)
+        assertNull(v4Owner.lastFailedInviteEpochDay)
+
+        // New v5 record preserves all health fields intact
+        val v5Owner = owners[1]
+        assertEquals("v5health@gmail.com", v5Owner.ownerEmail)
+        assertFalse(v5Owner.isLimited)
+        assertEquals(11, v5Owner.healthScore)
+        assertTrue(v5Owner.isResting)
+        assertEquals(20699L, v5Owner.lastInviteEpochDay)
+        assertEquals(20698L, v5Owner.lastRemoveEpochDay)
+        assertEquals(20697L, v5Owner.lastFailedInviteEpochDay)
+    }
+
+    @Test
+    fun ownerFilterTabsPartitionAllActiveRestingAndFlaggedAccurately() {
+        val today = 20_800L
+        fun makeCard(id: Long, active: Boolean = true, limited: Boolean = false, resting: Boolean = false): OwnerWithSlots {
+            val owner = FamilyOwnerEntity(
+                id = id,
+                ownerEmail = "o$id@gmail.com",
+                createdEpochDay = today - 5L,
+                isActive = active,
+                isLimited = limited,
+                isResting = resting,
+                healthScore = if (resting) 10 else 2
+            )
+            return OwnerWithSlots(owner, emptyList(), emptyList(), owner.remainingLimitDays(today), GmailHealthEngine.evaluate(owner, today))
+        }
+
+        val ready1 = makeCard(1L, active = true, limited = false, resting = false)
+        val ready2 = makeCard(2L, active = true, limited = false, resting = false)
+        val restingOnly = makeCard(3L, active = true, limited = false, resting = true)
+        val flaggedOnly = makeCard(4L, active = true, limited = true, resting = false)
+        val bothFlaggedAndResting = makeCard(5L, active = true, limited = true, resting = true)
+        val archivedOwner = makeCard(6L, active = false, limited = true, resting = true)
+
+        val allCards = listOf(ready1, ready2, restingOnly, flaggedOnly, bothFlaggedAndResting, archivedOwner)
+
+        val allTab = GeminiViewModel.filterOwnersByTab(allCards, OwnerFilterTab.ALL)
+        val activeTab = GeminiViewModel.filterOwnersByTab(allCards, OwnerFilterTab.ACTIVE)
+        val restingTab = GeminiViewModel.filterOwnersByTab(allCards, OwnerFilterTab.RESTING)
+        val flaggedTab = GeminiViewModel.filterOwnersByTab(allCards, OwnerFilterTab.FLAGGED)
+
+        assertEquals(6, allTab.size)
+        assertEquals(listOf(1L, 2L), activeTab.map { it.owner.id })
+        assertEquals(listOf(3L, 5L), restingTab.map { it.owner.id })
+        assertEquals(listOf(4L, 5L), flaggedTab.map { it.owner.id })
     }
 }

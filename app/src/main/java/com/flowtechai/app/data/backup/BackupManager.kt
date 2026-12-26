@@ -18,6 +18,7 @@ import com.flowtechai.app.data.db.ReplacementLogEntity
 import com.flowtechai.app.data.db.RevenueModel
 import com.flowtechai.app.data.db.VpnPlanEntity
 import com.flowtechai.app.data.db.VpnSaleEntity
+import com.flowtechai.app.domain.GmailHealthEngine
 import com.flowtechai.app.util.JalaliCalendar
 import com.google.gson.GsonBuilder
 import com.google.gson.annotations.SerializedName
@@ -255,7 +256,12 @@ object BackupManager {
                 notes = safeStr(raw.notes),
                 isLimited = raw.isLimited,
                 limitDurationDays = safeDuration,
-                limitEndTimestamp = if (raw.isLimited) raw.limitEndTimestamp else null
+                limitEndTimestamp = if (raw.isLimited) raw.limitEndTimestamp else null,
+                healthScore = raw.healthScore.coerceIn(0, GmailHealthEngine.MAX_HEALTH_SCORE),
+                isResting = raw.isResting,
+                lastInviteEpochDay = raw.lastInviteEpochDay?.takeIf { it > 0L },
+                lastRemoveEpochDay = raw.lastRemoveEpochDay?.takeIf { it > 0L },
+                lastFailedInviteEpochDay = raw.lastFailedInviteEpochDay?.takeIf { it > 0L }
             )
         }
     }

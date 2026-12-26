@@ -48,7 +48,22 @@ data class FlowColorPalette(
     val retestBadgeText: Color,
     val successChipBg: Color,
     val successChipBorder: Color,
-    val successChipText: Color
+    val successChipText: Color,
+    val restBadgeBg: Color,
+    val restBadgeBorder: Color,
+    val restBadgeText: Color,
+    val scoreSafeBg: Color,
+    val scoreSafeBorder: Color,
+    val scoreSafeText: Color,
+    val scoreWarnBg: Color,
+    val scoreWarnBorder: Color,
+    val scoreWarnText: Color,
+    val cooldownChipBg: Color,
+    val cooldownChipBorder: Color,
+    val cooldownChipText: Color,
+    val snackbarBg: Color,
+    val snackbarBorder: Color,
+    val snackbarText: Color
 )
 
 val DarkFlowColors = FlowColorPalette(
@@ -92,7 +107,22 @@ val DarkFlowColors = FlowColorPalette(
     retestBadgeText = Color(0xFF67E8F9),
     successChipBg = Color(0x2E10B981),
     successChipBorder = Color(0x6B10B981),
-    successChipText = Color(0xFF34D399)
+    successChipText = Color(0xFF34D399),
+    restBadgeBg = Color(0x2E818CF8),
+    restBadgeBorder = Color(0x80818CF8),
+    restBadgeText = Color(0xFFC4B5FD),
+    scoreSafeBg = Color(0x2410B981),
+    scoreSafeBorder = Color(0x5510B981),
+    scoreSafeText = Color(0xFF34D399),
+    scoreWarnBg = Color(0x2EF97316),
+    scoreWarnBorder = Color(0x75F97316),
+    scoreWarnText = Color(0xFFFB923C),
+    cooldownChipBg = Color(0x2638BDF8),
+    cooldownChipBorder = Color(0x6638BDF8),
+    cooldownChipText = Color(0xFF7DD3FC),
+    snackbarBg = Color(0xFF1A2547),
+    snackbarBorder = Color(0x7538BDF8),
+    snackbarText = Color(0xFFF8FAFC)
 )
 
 val LightFlowColors = FlowColorPalette(
@@ -136,7 +166,22 @@ val LightFlowColors = FlowColorPalette(
     retestBadgeText = Color(0xFF155E75),
     successChipBg = Color(0xFFD1FAE5),
     successChipBorder = Color(0xFF10B981),
-    successChipText = Color(0xFF065F46)
+    successChipText = Color(0xFF065F46),
+    restBadgeBg = Color(0xFFEDE9FE),
+    restBadgeBorder = Color(0xFF7C3AED),
+    restBadgeText = Color(0xFF5B21B6),
+    scoreSafeBg = Color(0xFFD1FAE5),
+    scoreSafeBorder = Color(0xFF10B981),
+    scoreSafeText = Color(0xFF065F46),
+    scoreWarnBg = Color(0xFFFFEDD5),
+    scoreWarnBorder = Color(0xFFEA580C),
+    scoreWarnText = Color(0xFF9A3412),
+    cooldownChipBg = Color(0xFFE0F2FE),
+    cooldownChipBorder = Color(0xFF0284C7),
+    cooldownChipText = Color(0xFF075985),
+    snackbarBg = Color(0xFFFFFFFF),
+    snackbarBorder = Color(0xFF94A3B8),
+    snackbarText = Color(0xFF0F172A)
 )
 
 val LocalFlowColors = staticCompositionLocalOf { DarkFlowColors }
@@ -183,3 +228,23 @@ val RetestBadgeText: Color @Composable @ReadOnlyComposable get() = LocalFlowColo
 val SuccessChipBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.successChipBg
 val SuccessChipBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.successChipBorder
 val SuccessChipText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.successChipText
+
+val RestBadgeBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.restBadgeBg
+val RestBadgeBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.restBadgeBorder
+val RestBadgeText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.restBadgeText
+
+val ScoreSafeBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.scoreSafeBg
+val ScoreSafeBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.scoreSafeBorder
+val ScoreSafeText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.scoreSafeText
+
+val ScoreWarnBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.scoreWarnBg
+val ScoreWarnBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.scoreWarnBorder
+val ScoreWarnText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.scoreWarnText
+
+val CooldownChipBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.cooldownChipBg
+val CooldownChipBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.cooldownChipBorder
+val CooldownChipText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.cooldownChipText
+
+val SnackbarBg: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.snackbarBg
+val SnackbarBorder: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.snackbarBorder
+val SnackbarText: Color @Composable @ReadOnlyComposable get() = LocalFlowColors.current.snackbarText

@@ -45,6 +45,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,6 +97,9 @@ import com.flowtechai.app.ui.theme.FlowtechaiTheme
 import com.flowtechai.app.ui.theme.GlassBorder
 import com.flowtechai.app.ui.theme.LightFlowColors
 import com.flowtechai.app.ui.theme.OnAccent
+import com.flowtechai.app.ui.theme.SnackbarBg
+import com.flowtechai.app.ui.theme.SnackbarBorder
+import com.flowtechai.app.ui.theme.SnackbarText
 import com.flowtechai.app.ui.theme.SurfaceInset
 import com.flowtechai.app.ui.theme.TextPrimary
 import com.flowtechai.app.ui.theme.TextSecondary
@@ -249,7 +254,48 @@ private fun FlowtechMainShell(
 
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            ) { data ->
+                val snackShape = RoundedCornerShape(12.dp)
+                Snackbar(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = if (isDarkMode) 6.dp else 4.dp,
+                            shape = snackShape
+                        )
+                        .border(1.dp, SnackbarBorder, snackShape),
+                    shape = snackShape,
+                    containerColor = SnackbarBg,
+                    contentColor = SnackbarText,
+                    actionContentColor = AccentBlue,
+                    dismissActionContentColor = TextSecondary,
+                    action = data.visuals.actionLabel?.let { actionLabel ->
+                        {
+                            TextButton(onClick = { data.performAction() }) {
+                                Text(
+                                    text = actionLabel,
+                                    color = AccentBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = data.visuals.message,
+                        color = SnackbarText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+        },
         bottomBar = {
             Column {
                 HorizontalDivider(color = FlowDivider)

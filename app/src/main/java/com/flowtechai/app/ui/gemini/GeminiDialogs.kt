@@ -6,23 +6,36 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -32,7 +45,12 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -58,6 +76,8 @@ import androidx.compose.ui.window.Dialog
 import com.flowtechai.app.data.db.AccountStatus
 import com.flowtechai.app.data.db.FamilyMemberEntity
 import com.flowtechai.app.data.db.FamilyOwnerEntity
+import com.flowtechai.app.domain.GmailHealthEngine
+import com.flowtechai.app.domain.MemberRemovalReason
 import com.flowtechai.app.ui.components.FlowDateSelectorField
 import com.flowtechai.app.ui.components.FlowTextField
 import com.flowtechai.app.ui.components.JalaliDatePickerDialog
@@ -66,6 +86,9 @@ import com.flowtechai.app.ui.theme.AccentCyan
 import com.flowtechai.app.ui.theme.AccentPurple
 import com.flowtechai.app.ui.theme.BgDeep
 import com.flowtechai.app.ui.theme.BgSurface
+import com.flowtechai.app.ui.theme.CooldownChipBg
+import com.flowtechai.app.ui.theme.CooldownChipBorder
+import com.flowtechai.app.ui.theme.CooldownChipText
 import com.flowtechai.app.ui.theme.DangerRose
 import com.flowtechai.app.ui.theme.FlowDivider
 import com.flowtechai.app.ui.theme.GlassBorder
@@ -77,11 +100,21 @@ import com.flowtechai.app.ui.theme.LimitBadgeText
 import com.flowtechai.app.ui.theme.OnAccent
 import com.flowtechai.app.ui.theme.OnGradient
 import com.flowtechai.app.ui.theme.ProfitGreen
+import com.flowtechai.app.ui.theme.RestBadgeBg
+import com.flowtechai.app.ui.theme.RestBadgeBorder
+import com.flowtechai.app.ui.theme.RestBadgeText
 import com.flowtechai.app.ui.theme.RetestBadgeBg
 import com.flowtechai.app.ui.theme.RetestBadgeBorder
 import com.flowtechai.app.ui.theme.RetestBadgeText
+import com.flowtechai.app.ui.theme.ScoreSafeBg
+import com.flowtechai.app.ui.theme.ScoreSafeBorder
+import com.flowtechai.app.ui.theme.ScoreSafeText
+import com.flowtechai.app.ui.theme.ScoreWarnBg
+import com.flowtechai.app.ui.theme.ScoreWarnBorder
+import com.flowtechai.app.ui.theme.ScoreWarnText
 import com.flowtechai.app.ui.theme.SuccessChipBg
 import com.flowtechai.app.ui.theme.SuccessChipText
+import com.flowtechai.app.ui.theme.SurfaceInset
 import com.flowtechai.app.ui.theme.SwitchUncheckedThumb
 import com.flowtechai.app.ui.theme.SwitchUncheckedTrack
 import com.flowtechai.app.ui.theme.TextMuted
@@ -133,6 +166,7 @@ private fun FlowDialogContainer(
 fun AddOrEditOwnerDialog(
     existing: FamilyOwnerEntity?,
     onDismiss: () -> Unit,
+    onOpenHealthSetup: (() -> Unit)? = null,
     onSave: (
         email: String,
         label: String,
@@ -145,17 +179,18 @@ fun AddOrEditOwnerDialog(
         limitDurationDays: Int
     ) -> Unit
 ) {
-    var email by remember { mutableStateOf(existing?.ownerEmail ?: "") }
-    var label by remember { mutableStateOf(existing?.label ?: "") }
-    var costText by remember { mutableStateOf(if ((existing?.ownerCost ?: 0L) > 0L) existing?.ownerCost.toString() else "") }
-    var maxSlotsText by remember { mutableStateOf((existing?.maxSlots ?: 5).toString()) }
-    var createdEpochDay by remember { mutableLongStateOf(existing?.createdEpochDay ?: JalaliCalendar.todayEpochDay()) }
-    var isActive by remember { mutableStateOf(existing?.isActive ?: true) }
-    var isLimited by remember { mutableStateOf(existing?.isLimited ?: false) }
-    var limitDaysText by remember {
+    val ownerKey = existing?.id ?: -1L
+    var email by remember(ownerKey) { mutableStateOf(existing?.ownerEmail ?: "") }
+    var label by remember(ownerKey) { mutableStateOf(existing?.label ?: "") }
+    var costText by remember(ownerKey) { mutableStateOf(if ((existing?.ownerCost ?: 0L) > 0L) existing?.ownerCost.toString() else "") }
+    var maxSlotsText by remember(ownerKey) { mutableStateOf((existing?.maxSlots ?: 5).toString()) }
+    var createdEpochDay by remember(ownerKey) { mutableLongStateOf(existing?.createdEpochDay ?: JalaliCalendar.todayEpochDay()) }
+    var isActive by remember(ownerKey) { mutableStateOf(existing?.isActive ?: true) }
+    var isLimited by remember(ownerKey) { mutableStateOf(existing?.isLimited ?: false) }
+    var limitDaysText by remember(ownerKey) {
         mutableStateOf((existing?.limitDurationDays?.takeIf { it > 0 } ?: 30).toString())
     }
-    var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    var notes by remember(ownerKey) { mutableStateOf(existing?.notes ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
     if (showDatePicker) {
@@ -216,6 +251,54 @@ fun AddOrEditOwnerDialog(
             onClick = { showDatePicker = true }
         )
 
+        if (existing != null && onOpenHealthSetup != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(RestBadgeBg)
+                    .border(1.dp, RestBadgeBorder, RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenHealthSetup)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.HealthAndSafety,
+                        contentDescription = null,
+                        tint = RestBadgeText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "تنظیم امتیاز سلامت و فاصله‌های اطمینان",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = RestBadgeText
+                        )
+                        val scoreFa = JalaliCalendar.toPersianDigits(existing.healthScore.toString())
+                        val restSuffix = if (existing.isResting) " • حالت استراحت" else ""
+                        Text(
+                            text = "امتیاز فعلی: $scoreFa/۱۰$restSuffix",
+                            fontSize = 10.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                Text(
+                    text = "تنظیم",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = RestBadgeText
+                )
+            }
+        }
+
         if (existing != null) {
             Row(
                 modifier = Modifier
@@ -257,13 +340,13 @@ fun AddOrEditOwnerDialog(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    text = "لیمیت شده (عدم امکان دعوت عضو جدید)",
+                    text = "لیمیت / فلگ شده (عدم امکان دعوت جدید)",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isLimited) LimitBadgeText else TextPrimary
                 )
                 Text(
-                    text = "تاثیری بر درآمد، سود یا اعضای فعلی ندارد",
+                    text = "اسلات‌های خالی به معلق می‌روند • تاثیری بر درآمد ندارد",
                     fontSize = 10.sp,
                     color = TextMuted
                 )
@@ -388,9 +471,9 @@ fun OwnerLimitDialog(
     }
 
     val dialogTitle = when {
-        !isCurrentlyLimited -> "ثبت حالت لیمیت فمیلی"
-        isReadyToRetest -> "پایان دوره لیمیت • آماده تست مجدد"
-        else -> "مدیریت وضعیت لیمیت"
+        !isCurrentlyLimited -> "ثبت حالت لیمیت / فلگ"
+        isReadyToRetest -> "فلگ شده • آماده تست مجدد"
+        else -> "مدیریت وضعیت لیمیت / فلگ"
     }
 
     FlowDialogContainer(
@@ -403,7 +486,7 @@ fun OwnerLimitDialog(
             val statusBorder = if (isReadyToRetest) RetestBadgeBorder else LimitBadgeBorder
             val statusAccent = if (isReadyToRetest) RetestBadgeText else LimitBadgeText
             val statusText = if (isReadyToRetest) {
-                "دوره محدودیت این فمیلی به پایان رسیده است. می‌توانید دعوت عضو جدید را تست کنید، حالت لیمیت را رفع کنید یا تایمر جدید تنظیم نمایید."
+                "دوره شمارش لیمیت تمام شده، اما این فمیلی همچنان در حالت فلگ/معلق باقی می‌ماند تا زمانی که «رفع لیمیت» را بزنید."
             } else {
                 val remFa = JalaliCalendar.toPersianDigits(remainingDays.toString())
                 val endDateStr = runCatching {
@@ -454,7 +537,6 @@ fun OwnerLimitDialog(
             supportingText = previewEndText?.let { "پایان شمارش معکوس: $it" }
         )
 
-        // دکمه‌های سریع انتخاب تعداد روز
         val unselectedPresetBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (IsDarkTheme) 0.55f else 0.72f)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -550,24 +632,443 @@ fun OwnerLimitDialog(
     }
 }
 
+/**
+ * دیالوگ کالیبراسیون دستی و ثبت سریع امتیاز سلامت، حالت استراحت و فاصله‌های اطمینان جیمیل
+ */
 @Composable
-fun LimitedOwnerWarningDialog(
-    ownerEmail: String,
-    remainingDays: Long?,
+fun OwnerHealthDialog(
+    ownerSlot: OwnerWithSlots,
+    onDismiss: () -> Unit,
+    onSaveCalibration: (
+        healthScore: Int,
+        isResting: Boolean,
+        inviteRemainingDays: Int,
+        removeToAddRemainingDays: Int,
+        removeRemainingDays: Int,
+        failedInviteRemainingDays: Int
+    ) -> Unit
+) {
+    val owner = ownerSlot.owner
+    val snap = ownerSlot.health
+
+    var scoreText by remember(owner.id) { mutableStateOf(snap.score.toString()) }
+    var isResting by remember(owner.id) { mutableStateOf(snap.isResting) }
+    var inviteGapText by remember(owner.id) { mutableStateOf(snap.inviteGapDays.toString()) }
+    var removeToAddGapText by remember(owner.id) { mutableStateOf(snap.removeToAddGapDays.toString()) }
+    var removeGapText by remember(owner.id) { mutableStateOf(snap.removeGapDays.toString()) }
+    var failedInviteGapText by remember(owner.id) { mutableStateOf(snap.failedInviteGapDays.toString()) }
+
+    fun parseIntClamped(raw: String, max: Int): Int =
+        JalaliCalendar.toEnglishDigits(raw)
+            .filter { it.isDigit() }
+            .take(2)
+            .toIntOrNull()
+            ?.coerceIn(0, max) ?: 0
+
+    fun cleanDigits(raw: String): String =
+        raw.filter { ch -> ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩' }.take(2)
+
+    val currentScore = parseIntClamped(scoreText, GmailHealthEngine.MAX_HEALTH_SCORE)
+
+    fun applyScoreDelta(delta: Int) {
+        val next = (currentScore + delta).coerceIn(0, GmailHealthEngine.MAX_HEALTH_SCORE)
+        scoreText = next.toString()
+        if (next >= GmailHealthEngine.REST_MODE_THRESHOLD) {
+            isResting = true
+        }
+    }
+
+    val scoreColor = when {
+        isResting -> RestBadgeText
+        currentScore >= GmailHealthEngine.WARN_SCORE_THRESHOLD -> ScoreWarnText
+        else -> ScoreSafeText
+    }
+
+    FlowDialogContainer(
+        title = "سلامت، امتیاز و فاصله‌های اطمینان",
+        subtitle = "${owner.ownerEmail} • کالیبراسیون اولیه و ثبت سریع فعالیت‌ها",
+        onDismiss = onDismiss
+    ) {
+        // بخش ۱: دکمه‌های سریع ثبت رویداد
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "ثبت سریع رویداد (به امتیاز و فاصله‌ها اضافه می‌شود)",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                QuickHealthEventButton(
+                    modifier = Modifier.weight(1f),
+                    title = "+۲ اد موفق",
+                    subtitle = "فاصله ۳ روزه",
+                    bg = ScoreSafeBg,
+                    border = ScoreSafeBorder,
+                    textColor = ScoreSafeText,
+                    onClick = {
+                        applyScoreDelta(2)
+                        val cur = parseIntClamped(inviteGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                        inviteGapText = maxOf(cur, GmailHealthEngine.INVITE_GAP_DAYS).toString()
+                    }
+                )
+                QuickHealthEventButton(
+                    modifier = Modifier.weight(1f),
+                    title = "+۳ دعوت ناموفق",
+                    subtitle = "فاصله ۵ روزه",
+                    bg = LimitBadgeBg,
+                    border = LimitBadgeBorder,
+                    textColor = LimitBadgeText,
+                    onClick = {
+                        applyScoreDelta(3)
+                        val cur = parseIntClamped(failedInviteGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                        failedInviteGapText = maxOf(cur, GmailHealthEngine.FAILED_INVITE_GAP_DAYS).toString()
+                    }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                QuickHealthEventButton(
+                    modifier = Modifier.weight(1f),
+                    title = "+۴ ریموو عضو",
+                    subtitle = "۷ روز اد / ۱۰ روز حذف",
+                    bg = DangerRose.copy(alpha = if (IsDarkTheme) 0.18f else 0.12f),
+                    border = DangerRose.copy(alpha = 0.55f),
+                    textColor = DangerRose,
+                    onClick = {
+                        applyScoreDelta(4)
+                        val curAdd = parseIntClamped(removeToAddGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                        val curRem = parseIntClamped(removeGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                        removeToAddGapText = maxOf(curAdd, GmailHealthEngine.REMOVE_TO_ADD_GAP_DAYS).toString()
+                        removeGapText = maxOf(curRem, GmailHealthEngine.REMOVE_GAP_DAYS).toString()
+                    }
+                )
+                QuickHealthEventButton(
+                    modifier = Modifier.weight(1f),
+                    title = "+۲ لفت ممبر",
+                    subtitle = "بدون فاصله حذف",
+                    bg = CooldownChipBg,
+                    border = CooldownChipBorder,
+                    textColor = CooldownChipText,
+                    onClick = {
+                        applyScoreDelta(2)
+                    }
+                )
+            }
+        }
+
+        HorizontalDivider(color = FlowDivider)
+
+        // بخش ۲: تنظیم دستی امتیاز فعلی + استپر + ریست به ۰
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "امتیاز فعالیت فعلی (سقف استراحت: ۱۰)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SurfaceInset)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+                        .clickable {
+                            scoreText = "0"
+                            isResting = false
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "ریست امتیاز به ۰",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AccentBlue
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceInset)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                        .clickable {
+                            val next = (currentScore - 1).coerceAtLeast(0)
+                            scoreText = next.toString()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Remove, contentDescription = "کاهش امتیاز", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                }
+
+                FlowTextField(
+                    value = scoreText,
+                    onValueChange = { raw ->
+                        val cleaned = cleanDigits(raw)
+                        scoreText = cleaned
+                        val parsed = parseIntClamped(cleaned, GmailHealthEngine.MAX_HEALTH_SCORE)
+                        if (parsed >= GmailHealthEngine.REST_MODE_THRESHOLD) {
+                            isResting = true
+                        }
+                    },
+                    label = "امتیاز (${JalaliCalendar.toPersianDigits(currentScore.toString())}/۱۰)",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scoreColor.copy(alpha = if (IsDarkTheme) 0.2f else 0.14f))
+                        .border(1.dp, scoreColor.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .clickable { applyScoreDelta(1) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "افزایش امتیاز", tint = scoreColor, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // بخش ۳: سوییچ حالت استراحت (جدا از لیمیت/معلق)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isResting) RestBadgeBg else SurfaceInset)
+                .border(
+                    1.dp,
+                    if (isResting) RestBadgeBorder else GlassBorder,
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = null,
+                    tint = if (isResting) RestBadgeText else TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "حالت استراحت (Rest Mode)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isResting) RestBadgeText else TextPrimary
+                    )
+                    Text(
+                        text = "جدا از فلگ/معلق • با امتیاز ۱۰ خودکار روشن می‌شود",
+                        fontSize = 10.sp,
+                        color = TextMuted
+                    )
+                }
+            }
+            Switch(
+                checked = isResting,
+                onCheckedChange = { isResting = it },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = OnGradient,
+                    checkedTrackColor = AccentPurple,
+                    uncheckedThumbColor = SwitchUncheckedThumb,
+                    uncheckedTrackColor = SwitchUncheckedTrack,
+                    uncheckedBorderColor = GlassBorder
+                )
+            )
+        }
+
+        HorizontalDivider(color = FlowDivider)
+
+        // بخش ۴: کالیبراسیون دستی فاصله‌های اطمینان (۰ تا ۳۰ روز)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "فاصله‌های اطمینان باقی‌مانده (روز • ۰ = آماده)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "هر روز تقویمی به‌طور خودکار ۱ روز از اعداد زیر کم می‌شود.",
+                    fontSize = 10.sp,
+                    color = TextMuted
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FlowTextField(
+                    value = inviteGapText,
+                    onValueChange = { inviteGapText = cleanDigits(it) },
+                    label = "بین دو دعوت (۳ روز)",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f)
+                )
+                FlowTextField(
+                    value = failedInviteGapText,
+                    onValueChange = { failedInviteGapText = cleanDigits(it) },
+                    label = "دعوت ناموفق (۵ روز)",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FlowTextField(
+                    value = removeToAddGapText,
+                    onValueChange = { raw ->
+                        val cleaned = cleanDigits(raw)
+                        removeToAddGapText = cleaned
+                        val v = parseIntClamped(cleaned, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                        if (v > 0) {
+                            removeGapText = (v + (GmailHealthEngine.REMOVE_GAP_DAYS - GmailHealthEngine.REMOVE_TO_ADD_GAP_DAYS))
+                                .coerceAtMost(GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                                .toString()
+                        } else {
+                            val curRem = parseIntClamped(removeGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                            if (curRem > (GmailHealthEngine.REMOVE_GAP_DAYS - GmailHealthEngine.REMOVE_TO_ADD_GAP_DAYS)) {
+                                removeGapText = "0"
+                            }
+                        }
+                    },
+                    label = "حذف تا افزودن (۷ روز)",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f)
+                )
+                FlowTextField(
+                    value = removeGapText,
+                    onValueChange = { raw ->
+                        val cleaned = cleanDigits(raw)
+                        removeGapText = cleaned
+                        val v = parseIntClamped(cleaned, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                        val syncedAdd = (v - (GmailHealthEngine.REMOVE_GAP_DAYS - GmailHealthEngine.REMOVE_TO_ADD_GAP_DAYS))
+                            .coerceAtLeast(0)
+                        removeToAddGapText = syncedAdd.toString()
+                    },
+                    label = "بین دو حذف (۱۰ روز)",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text("انصراف", color = TextSecondary)
+            }
+            Button(
+                onClick = {
+                    onSaveCalibration(
+                        parseIntClamped(scoreText, GmailHealthEngine.MAX_HEALTH_SCORE),
+                        isResting,
+                        parseIntClamped(inviteGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS),
+                        parseIntClamped(removeToAddGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS),
+                        parseIntClamped(removeGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS),
+                        parseIntClamped(failedInviteGapText, GmailHealthEngine.MAX_MANUAL_COOLDOWN_DAYS)
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentBlue,
+                    contentColor = OnAccent
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("ذخیره تنظیمات سلامت", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickHealthEventButton(
+    modifier: Modifier = Modifier,
+    title: String,
+    subtitle: String,
+    bg: Color,
+    border: Color,
+    textColor: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(11.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = title,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
+            fontSize = 9.5.sp,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * دیالوگ هشدار ترکیبی پیش از افزودن عضو جدید (لیمیت/فلگ، حالت استراحت و فاصله‌های اطمینان)
+ */
+@Composable
+fun OwnerAddWarningDialog(
+    ownerSlot: OwnerWithSlots,
     onDismiss: () -> Unit,
     onProceed: () -> Unit
 ) {
-    val detailLine = when {
-        remainingDays == null -> ""
-        remainingDays > 0L -> "\n(${JalaliCalendar.toPersianDigits(remainingDays.toString())} روز تا پایان محدودیت باقی مانده)"
-        else -> "\n(زمان لیمیت به پایان رسیده و آماده تست مجدد است)"
-    }
+    val owner = ownerSlot.owner
+    val health = ownerSlot.health
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = BgSurface,
         iconContentColor = WarningAmber,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
         icon = {
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
@@ -577,17 +1078,54 @@ fun LimitedOwnerWarningDialog(
         },
         title = {
             Text(
-                text = "هشدار: فمیلی در حالت لیمیت",
+                text = "هشدار سلامت / محدودیت جیمیل",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = TextPrimary
             )
         },
         text = {
-            Text(
-                text = "این فمیلی ($ownerEmail) در حالت لیمیت است و فعلاً امکان افزودن عضو جدید ندارد. آیا همچنان می‌خواهید ادامه دهید؟$detailLine",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "برای فمیلی ${owner.ownerEmail} هشدارهای زیر فعال است. آیا همچنان می‌خواهید عضو جدید اضافه کنید؟",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+
+                if (owner.isLimited) {
+                    val rem = ownerSlot.limitRemainingDays ?: 0L
+                    val limitLine = if (rem > 0L) {
+                        "فمیلی در حالت لیمیت / فلگ است (${JalaliCalendar.toPersianDigits(rem.toString())} روز مانده)"
+                    } else {
+                        "فمیلی همچنان فلگ / لیمیت است (آماده تست مجدد)"
+                    }
+                    WarningAlertPill(
+                        text = limitLine,
+                        bg = LimitBadgeBg,
+                        border = LimitBadgeBorder,
+                        textColor = LimitBadgeText
+                    )
+                }
+
+                if (owner.isResting) {
+                    val scoreFa = JalaliCalendar.toPersianDigits(health.score.toString())
+                    WarningAlertPill(
+                        text = "حالت استراحت فعال است (امتیاز $scoreFa/۱۰)",
+                        bg = RestBadgeBg,
+                        border = RestBadgeBorder,
+                        textColor = RestBadgeText
+                    )
+                }
+
+                health.activeAddCooldownDetails.forEach { detail ->
+                    WarningAlertPill(
+                        text = detail.fullLabel,
+                        bg = CooldownChipBg,
+                        border = CooldownChipBorder,
+                        textColor = CooldownChipText
+                    )
+                }
+            }
         },
         confirmButton = {
             Button(
@@ -598,7 +1136,7 @@ fun LimitedOwnerWarningDialog(
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("ادامه", fontWeight = FontWeight.Bold)
+                Text("ادامه به هر حال", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -610,13 +1148,325 @@ fun LimitedOwnerWarningDialog(
 }
 
 @Composable
+private fun WarningAlertPill(
+    text: String,
+    bg: Color,
+    border: Color,
+    textColor: Color
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            lineHeight = 16.sp
+        )
+    }
+}
+
+/**
+ * پیکر مودال جستجوپذیر برای انتخاب Family Owner بدون اسکرول طولانی ۲۰+ کارت داخل فرم
+ */
+@Composable
+fun OwnerPickerModalDialog(
+    title: String,
+    ownerSlots: List<OwnerWithSlots>,
+    selectedOwnerId: Long,
+    onDismiss: () -> Unit,
+    onSelect: (OwnerWithSlots) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    val filtered = remember(ownerSlots, search) {
+        val q = search.trim()
+        if (q.isBlank()) ownerSlots
+        else ownerSlots.filter {
+            it.owner.ownerEmail.contains(q, ignoreCase = true) ||
+                it.owner.label.contains(q, ignoreCase = true)
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(BgSurface)
+                .border(1.dp, GlassBorderBright, RoundedCornerShape(22.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                }
+            }
+
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("جستجوی جیمیل یا عنوان فمیلی...", fontSize = 12.sp, color = TextMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(18.dp)) },
+                trailingIcon = if (search.isNotBlank()) {
+                    {
+                        IconButton(onClick = { search = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "پاک کردن", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AccentBlue,
+                    unfocusedBorderColor = GlassBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    cursorColor = AccentBlue,
+                    focusedContainerColor = SurfaceInset,
+                    unfocusedContainerColor = SurfaceInset
+                )
+            )
+
+            if (filtered.isEmpty()) {
+                Text(
+                    text = "فمیلی مطابقی پیدا نشد.",
+                    fontSize = 12.sp,
+                    color = TextMuted,
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(filtered, key = { "pick_${it.owner.id}" }) { slot ->
+                        val isSelected = slot.owner.id == selectedOwnerId
+                        OwnerCompactSummaryCard(
+                            ownerSlot = slot,
+                            isSelected = isSelected,
+                            showChevron = false,
+                            onClick = { onSelect(slot) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnerCompactSummaryCard(
+    ownerSlot: OwnerWithSlots,
+    isSelected: Boolean,
+    showChevron: Boolean,
+    onClick: (() -> Unit)? = null
+) {
+    val owner = ownerSlot.owner
+    val health = ownerSlot.health
+    val usedFa = JalaliCalendar.toPersianDigits(ownerSlot.usedSlots.toString())
+    val maxFa = JalaliCalendar.toPersianDigits(owner.maxSlots.toString())
+    val scoreFa = JalaliCalendar.toPersianDigits(health.score.toString())
+
+    val borderCol = when {
+        isSelected -> AccentBlue
+        owner.isLimited -> LimitBadgeBorder
+        owner.isResting -> RestBadgeBorder
+        else -> GlassBorder
+    }
+    val bgCol = when {
+        isSelected -> AccentBlue.copy(alpha = if (IsDarkTheme) 0.16f else 0.1f)
+        else -> SurfaceInset
+    }
+    val dotColor = when {
+        !owner.isActive -> DangerRose
+        owner.isLimited -> LimitBadgeText
+        owner.isResting -> RestBadgeText
+        else -> ProfitGreen
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .background(bgCol)
+            .border(1.dp, borderCol, RoundedCornerShape(13.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = owner.ownerEmail,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) AccentBlue else TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (owner.label.isNotBlank()) {
+                        Text(
+                            text = owner.label,
+                            fontSize = 10.sp,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(BgDeep.copy(alpha = 0.65f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "$usedFa/$maxFa",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (ownerSlot.isFull) WarningAmber else ProfitGreen
+                    )
+                }
+
+                if (showChevron) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "تغییر فمیلی",
+                        tint = AccentBlue,
+                        modifier = Modifier.size(19.dp)
+                    )
+                } else if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = AccentBlue,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        // بج‌های وضعیت فعال (لیمیت، استراحت، امتیاز، فاصله اطمینان)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val scoreBg = when {
+                owner.isResting -> RestBadgeBg
+                health.isWarningScore -> ScoreWarnBg
+                else -> ScoreSafeBg
+            }
+            val scoreTextColor = when {
+                owner.isResting -> RestBadgeText
+                health.isWarningScore -> ScoreWarnText
+                else -> ScoreSafeText
+            }
+            MiniStatusChip(
+                text = if (owner.isResting) "استراحت • $scoreFa/۱۰" else "امتیاز $scoreFa/۱۰",
+                bg = scoreBg,
+                textColor = scoreTextColor
+            )
+
+            if (owner.isLimited) {
+                val rem = ownerSlot.limitRemainingDays ?: 0L
+                val limLabel = if (rem > 0L) {
+                    "فلگ • ${JalaliCalendar.toPersianDigits(rem.toString())} روز"
+                } else {
+                    "فلگ • آماده تست"
+                }
+                MiniStatusChip(
+                    text = limLabel,
+                    bg = if (rem > 0L) LimitBadgeBg else RetestBadgeBg,
+                    textColor = if (rem > 0L) LimitBadgeText else RetestBadgeText
+                )
+            }
+
+            if (health.hasAddCooldown) {
+                val dFa = JalaliCalendar.toPersianDigits(health.effectiveAddCooldownDays.toString())
+                MiniStatusChip(
+                    text = "فاصله افزودن: $dFa روز",
+                    bg = CooldownChipBg,
+                    textColor = CooldownChipText
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStatusChip(
+    text: String,
+    bg: Color,
+    textColor: Color
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun AddOrEditMemberDialog(
     title: String,
-    owners: List<FamilyOwnerEntity>,
-    initialOwnerId: Long?,
-    confirmedLimitedOwnerId: Long? = null,
+    ownerSlots: List<OwnerWithSlots>,
+    preselectedOwner: OwnerWithSlots? = null,
+    initialOwnerId: Long? = null,
+    confirmedWarningOwnerId: Long? = null,
     existingForEdit: FamilyMemberEntity? = null,
     prefillForRenew: FamilyMemberEntity? = null,
+    todayEpochDay: Long = JalaliCalendar.todayEpochDay(),
     onDismiss: () -> Unit,
     onSave: (
         ownerId: Long,
@@ -629,37 +1479,48 @@ fun AddOrEditMemberDialog(
         startEpochDay: Long,
         notes: String,
         hasWarranty: Boolean,
-        warrantyDays: Int
+        warrantyDays: Int,
+        recordHealthInvite: Boolean
     ) -> Unit
 ) {
     val source = existingForEdit ?: prefillForRenew
-    val today = remember { JalaliCalendar.todayEpochDay() }
+    val isNewMemberCreation = existingForEdit == null
     val defaultStart = when {
         existingForEdit != null -> existingForEdit.startEpochDay
-        prefillForRenew != null -> maxOf(today, prefillForRenew.endEpochDay + 1L)
-        else -> today
+        prefillForRenew != null -> maxOf(todayEpochDay, prefillForRenew.endEpochDay + 1L)
+        else -> todayEpochDay
     }
 
-    var selectedOwnerId by remember {
+    var selectedOwnerId by remember(preselectedOwner?.owner?.id, initialOwnerId, existingForEdit?.id, prefillForRenew?.id) {
         mutableLongStateOf(
-            initialOwnerId ?: source?.ownerId ?: owners.firstOrNull()?.id ?: 0L
+            preselectedOwner?.owner?.id
+                ?: initialOwnerId
+                ?: source?.ownerId
+                ?: ownerSlots.firstOrNull()?.owner?.id
+                ?: 0L
         )
     }
-    var memberEmail by remember { mutableStateOf(source?.memberEmail ?: "") }
-    var telegramId by remember { mutableStateOf(source?.customerTelegramId ?: "") }
-    var customerName by remember { mutableStateOf(source?.customerName ?: "") }
-    var priceText by remember {
+    var memberEmail by remember(existingForEdit?.id, prefillForRenew?.id) { mutableStateOf(source?.memberEmail ?: "") }
+    var telegramId by remember(existingForEdit?.id, prefillForRenew?.id) { mutableStateOf(source?.customerTelegramId ?: "") }
+    var customerName by remember(existingForEdit?.id, prefillForRenew?.id) { mutableStateOf(source?.customerName ?: "") }
+    var priceText by remember(existingForEdit?.id, prefillForRenew?.id) {
         mutableStateOf(
             if (existingForEdit != null) existingForEdit.salePrice.toString()
             else if ((source?.salePrice ?: 0L) > 0L) source?.salePrice.toString()
             else "290000"
         )
     }
-    var costText by remember { mutableStateOf(if ((source?.costPrice ?: 0L) > 0L) source?.costPrice.toString() else "") }
-    var durationText by remember { mutableStateOf((source?.durationDays ?: 30).toString()) }
-    var startEpochDay by remember { mutableLongStateOf(defaultStart) }
-    var hasWarranty by remember { mutableStateOf(!(source?.isWithoutWarranty ?: false)) }
-    var warrantyDaysText by remember {
+    var costText by remember(existingForEdit?.id, prefillForRenew?.id) {
+        mutableStateOf(if ((source?.costPrice ?: 0L) > 0L) source?.costPrice.toString() else "")
+    }
+    var durationText by remember(existingForEdit?.id, prefillForRenew?.id) {
+        mutableStateOf((source?.durationDays ?: 30).toString())
+    }
+    var startEpochDay by remember(existingForEdit?.id, prefillForRenew?.id) { mutableLongStateOf(defaultStart) }
+    var hasWarranty by remember(existingForEdit?.id, prefillForRenew?.id) {
+        mutableStateOf(!(source?.isWithoutWarranty ?: false))
+    }
+    var warrantyDaysText by remember(existingForEdit?.id, prefillForRenew?.id) {
         mutableStateOf(
             when {
                 source != null && !source.isWithoutWarranty -> source.effectiveWarrantyDays.toString()
@@ -668,12 +1529,19 @@ fun AddOrEditMemberDialog(
             }
         )
     }
-    var notes by remember { mutableStateOf(existingForEdit?.notes ?: "") }
+    var notes by remember(existingForEdit?.id, prefillForRenew?.id) { mutableStateOf(existingForEdit?.notes ?: "") }
+    // پیش‌فرض تیک خورده برای عضو جدید؛ برای تمدید اکانت موجود پیش‌فرض خاموش تا امتیاز اضافه نشود مگر کاربر بخواهد
+    var recordHealthInvite by remember(existingForEdit?.id, prefillForRenew?.id) {
+        mutableStateOf(existingForEdit == null && prefillForRenew == null)
+    }
     var showDatePicker by remember { mutableStateOf(false) }
-    var showLimitedConfirmDialog by remember { mutableStateOf(false) }
+    var showOwnerPicker by remember { mutableStateOf(false) }
+    var showWarningConfirmDialog by remember { mutableStateOf(false) }
 
-    val selectedOwner = remember(owners, selectedOwnerId) {
-        owners.firstOrNull { it.id == selectedOwnerId }
+    val selectedOwnerSlot = remember(preselectedOwner, ownerSlots, selectedOwnerId) {
+        preselectedOwner
+            ?: ownerSlots.firstOrNull { it.owner.id == selectedOwnerId }
+            ?: ownerSlots.firstOrNull()
     }
 
     val parsedPrice = JalaliCalendar.parseAmountOrZero(priceText)
@@ -684,8 +1552,8 @@ fun AddOrEditMemberDialog(
     val dailyPreview = if (parsedPrice > 0L) (parsedPrice.toDouble() / parsedDuration).roundToLong() else 0L
     val endEpochPreview = startEpochDay + parsedDuration - 1L
     val warrantyEndPreview = startEpochDay + parsedWarrantyDays.coerceAtLeast(1) - 1L
-    val elapsedDaysPreview = if (today >= startEpochDay) {
-        (minOf(today, endEpochPreview) - startEpochDay + 1L).coerceAtLeast(0L)
+    val elapsedDaysPreview = if (todayEpochDay >= startEpochDay) {
+        (minOf(todayEpochDay, endEpochPreview) - startEpochDay + 1L).coerceAtLeast(0L)
     } else 0L
     val accruedToTodayPreview = if (elapsedDaysPreview >= parsedDuration.toLong()) {
         parsedPrice
@@ -708,16 +1576,28 @@ fun AddOrEditMemberDialog(
         )
     }
 
-    if (showLimitedConfirmDialog && selectedOwner != null) {
-        LimitedOwnerWarningDialog(
-            ownerEmail = selectedOwner.ownerEmail,
-            remainingDays = selectedOwner.remainingLimitDays(today),
-            onDismiss = { showLimitedConfirmDialog = false },
+    if (showOwnerPicker && preselectedOwner == null) {
+        OwnerPickerModalDialog(
+            title = "انتخاب Family Owner",
+            ownerSlots = ownerSlots,
+            selectedOwnerId = selectedOwnerId,
+            onDismiss = { showOwnerPicker = false },
+            onSelect = { chosen ->
+                selectedOwnerId = chosen.owner.id
+                showOwnerPicker = false
+            }
+        )
+    }
+
+    if (showWarningConfirmDialog && selectedOwnerSlot != null) {
+        OwnerAddWarningDialog(
+            ownerSlot = selectedOwnerSlot,
+            onDismiss = { showWarningConfirmDialog = false },
             onProceed = {
-                showLimitedConfirmDialog = false
+                showWarningConfirmDialog = false
                 val cost = JalaliCalendar.parseAmountOrZero(costText)
                 onSave(
-                    selectedOwnerId,
+                    selectedOwnerSlot.owner.id,
                     memberEmail,
                     telegramId,
                     customerName,
@@ -727,7 +1607,8 @@ fun AddOrEditMemberDialog(
                     startEpochDay,
                     notes,
                     hasWarranty,
-                    parsedWarrantyDays
+                    parsedWarrantyDays,
+                    isNewMemberCreation && recordHealthInvite
                 )
             }
         )
@@ -738,70 +1619,25 @@ fun AddOrEditMemberDialog(
         subtitle = "درآمد به صورت روزشمار از همان تاریخ شروع تا امروز و پایان اشتراک محاسبه می‌شود.",
         onDismiss = onDismiss
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("انتخاب Family Owner *", fontSize = 12.sp, color = TextSecondary)
-            owners.forEach { owner ->
-                val isSelected = owner.id == selectedOwnerId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSelected) AccentBlue.copy(alpha = 0.16f) else BgDeep.copy(alpha = 0.5f))
-                        .border(
-                            1.dp,
-                            if (isSelected) AccentBlue else GlassBorder,
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { selectedOwnerId = owner.id }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = owner.ownerEmail,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isSelected) AccentBlue else TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (owner.label.isNotBlank()) {
-                            Text(text = owner.label, fontSize = 10.sp, color = TextMuted)
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (owner.isLimited) {
-                            val rem = owner.remainingLimitDays(today) ?: 0L
-                            val limBg = if (rem > 0L) LimitBadgeBg else RetestBadgeBg
-                            val limText = if (rem > 0L) LimitBadgeText else RetestBadgeText
-                            val limLabel = if (rem > 0L) {
-                                "لیمیت ${JalaliCalendar.toPersianDigits(rem.toString())} روز"
-                            } else {
-                                "آماده تست"
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(limBg)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = limLabel,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = limText
-                                )
-                            }
-                        }
-                        if (isSelected) {
-                            Text("انتخاب‌شده", fontSize = 10.sp, color = AccentBlue, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+        // Fix 1 & Fix 2 (Bug C):
+        // اگر از کارت/شیت یک Owner خاص باز شده -> فقط هدر فشرده همان یک Owner
+        // در غیر این صورت -> یک فیلد دراپ‌داون تک‌ردیفه که پیکر جستجوپذیر را باز می‌کند (بدون لیست طولانی ۲۰+ فمیلی!)
+        if (selectedOwnerSlot != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = if (preselectedOwner != null) "فمیلی انتخاب‌شده" else "انتخاب Family Owner *",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary
+                )
+                OwnerCompactSummaryCard(
+                    ownerSlot = selectedOwnerSlot,
+                    isSelected = true,
+                    showChevron = preselectedOwner == null,
+                    onClick = if (preselectedOwner == null) {
+                        { showOwnerPicker = true }
+                    } else null
+                )
             }
         }
 
@@ -853,6 +1689,45 @@ fun AddOrEditMemberDialog(
                 keyboardType = KeyboardType.Number,
                 modifier = Modifier.weight(0.75f)
             )
+        }
+
+        if (isNewMemberCreation) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (recordHealthInvite) ScoreSafeBg else SurfaceInset)
+                    .border(
+                        1.dp,
+                        if (recordHealthInvite) ScoreSafeBorder else GlassBorder,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clickable { recordHealthInvite = !recordHealthInvite }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = recordHealthInvite,
+                    onCheckedChange = { recordHealthInvite = it },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = ProfitGreen,
+                        checkmarkColor = OnGradient
+                    )
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ثبت در امتیاز و فاصله اطمینان جیمیل (+۲)",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (recordHealthInvite) ScoreSafeText else TextPrimary
+                    )
+                    Text(
+                        text = "برای ثبت دستی اعضای قدیمی، تیک را بردارید",
+                        fontSize = 9.5.sp,
+                        color = TextMuted
+                    )
+                }
+            }
         }
 
         FlowTextField(
@@ -991,17 +1866,19 @@ fun AddOrEditMemberDialog(
                 Text("انصراف", color = TextSecondary)
             }
             Button(
-                enabled = selectedOwnerId > 0L && memberEmail.trim().isNotEmpty(),
+                enabled = selectedOwnerSlot != null && memberEmail.trim().isNotEmpty(),
                 onClick = {
-                    val needsLimitedConfirm = existingForEdit == null &&
-                        selectedOwner?.isLimited == true &&
-                        selectedOwner.id != confirmedLimitedOwnerId
-                    if (needsLimitedConfirm) {
-                        showLimitedConfirmDialog = true
+                    val targetSlot = selectedOwnerSlot ?: return@Button
+                    val needsWarningConfirm = existingForEdit == null &&
+                        prefillForRenew == null &&
+                        targetSlot.hasAddWarnings &&
+                        targetSlot.owner.id != confirmedWarningOwnerId
+                    if (needsWarningConfirm) {
+                        showWarningConfirmDialog = true
                     } else {
                         val cost = JalaliCalendar.parseAmountOrZero(costText)
                         onSave(
-                            selectedOwnerId,
+                            targetSlot.owner.id,
                             memberEmail,
                             telegramId,
                             customerName,
@@ -1011,7 +1888,8 @@ fun AddOrEditMemberDialog(
                             startEpochDay,
                             notes,
                             hasWarranty,
-                            parsedWarrantyDays
+                            parsedWarrantyDays,
+                            isNewMemberCreation && recordHealthInvite
                         )
                     }
                 },
@@ -1217,7 +2095,7 @@ fun WarrantyMigrationDialog(
     title: String,
     subtitle: String,
     currentOwnerId: Long,
-    availableOwners: List<FamilyOwnerEntity>,
+    availableOwnerSlots: List<OwnerWithSlots>,
     showDeactivateOldOption: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (
@@ -1231,11 +2109,12 @@ fun WarrantyMigrationDialog(
         deactivateOld: Boolean
     ) -> Unit
 ) {
-    val otherOwners = remember(availableOwners, currentOwnerId) {
-        availableOwners.filter { it.id != currentOwnerId && it.isActive }
+    val otherOwnerSlots = remember(availableOwnerSlots, currentOwnerId) {
+        availableOwnerSlots.filter { it.owner.id != currentOwnerId && it.owner.isActive }
     }
-    var mode by remember { mutableIntStateOf(if (otherOwners.isNotEmpty()) 0 else 1) }
-    var selectedTargetId by remember { mutableLongStateOf(otherOwners.firstOrNull()?.id ?: 0L) }
+    var mode by remember { mutableIntStateOf(if (otherOwnerSlots.isNotEmpty()) 0 else 1) }
+    var selectedTargetId by remember { mutableLongStateOf(otherOwnerSlots.firstOrNull()?.owner?.id ?: 0L) }
+    var showTargetPicker by remember { mutableStateOf(false) }
     var newOwnerEmail by remember { mutableStateOf("") }
     var newOwnerLabel by remember { mutableStateOf("") }
     var newOwnerCostText by remember { mutableStateOf("") }
@@ -1245,6 +2124,10 @@ fun WarrantyMigrationDialog(
     var deactivateOld by remember { mutableStateOf(showDeactivateOldOption) }
     var showDatePicker by remember { mutableStateOf(false) }
 
+    val selectedTargetSlot = remember(otherOwnerSlots, selectedTargetId) {
+        otherOwnerSlots.firstOrNull { it.owner.id == selectedTargetId } ?: otherOwnerSlots.firstOrNull()
+    }
+
     if (showDatePicker) {
         JalaliDatePickerDialog(
             initialEpochDay = replacedEpochDay,
@@ -1253,6 +2136,19 @@ fun WarrantyMigrationDialog(
             onDateSelected = {
                 replacedEpochDay = it
                 showDatePicker = false
+            }
+        )
+    }
+
+    if (showTargetPicker && otherOwnerSlots.isNotEmpty()) {
+        OwnerPickerModalDialog(
+            title = "انتخاب Owner مقصد",
+            ownerSlots = otherOwnerSlots,
+            selectedOwnerId = selectedTargetId,
+            onDismiss = { showTargetPicker = false },
+            onSelect = { chosen ->
+                selectedTargetId = chosen.owner.id
+                showTargetPicker = false
             }
         )
     }
@@ -1271,7 +2167,7 @@ fun WarrantyMigrationDialog(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             listOf("فمیلی موجود" to 0, "ساخت Owner جدید" to 1).forEach { (label, idx) ->
-                val enabled = idx == 1 || otherOwners.isNotEmpty()
+                val enabled = idx == 1 || otherOwnerSlots.isNotEmpty()
                 val selected = mode == idx
                 Box(
                     modifier = Modifier
@@ -1296,44 +2192,15 @@ fun WarrantyMigrationDialog(
             }
         }
 
-        if (mode == 0 && otherOwners.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (mode == 0 && selectedTargetSlot != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("انتخاب Owner مقصد:", fontSize = 12.sp, color = TextSecondary)
-                otherOwners.forEach { owner ->
-                    val isSel = owner.id == selectedTargetId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSel) AccentBlue.copy(alpha = 0.16f) else BgDeep.copy(alpha = 0.5f))
-                            .border(1.dp, if (isSel) AccentBlue else GlassBorder, RoundedCornerShape(12.dp))
-                            .clickable { selectedTargetId = owner.id }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = owner.ownerEmail,
-                            fontSize = 12.sp,
-                            color = if (isSel) AccentBlue else TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (owner.isLimited) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(start = 6.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(LimitBadgeBg)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text("لیمیت", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = LimitBadgeText)
-                            }
-                        }
-                    }
-                }
+                OwnerCompactSummaryCard(
+                    ownerSlot = selectedTargetSlot,
+                    isSelected = true,
+                    showChevron = true,
+                    onClick = { showTargetPicker = true }
+                )
             }
         } else {
             FlowTextField(
@@ -1405,7 +2272,7 @@ fun WarrantyMigrationDialog(
             }
         }
 
-        val canSubmit = if (mode == 0) selectedTargetId > 0L else newOwnerEmail.trim().isNotEmpty()
+        val canSubmit = if (mode == 0) selectedTargetSlot != null else newOwnerEmail.trim().isNotEmpty()
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
@@ -1417,7 +2284,7 @@ fun WarrantyMigrationDialog(
                 enabled = canSubmit,
                 onClick = {
                     onConfirm(
-                        if (mode == 0) selectedTargetId else null,
+                        if (mode == 0) selectedTargetSlot?.owner?.id else null,
                         newOwnerEmail,
                         newOwnerLabel,
                         JalaliCalendar.parseAmountOrZero(newOwnerCostText),
@@ -1437,15 +2304,190 @@ fun WarrantyMigrationDialog(
 }
 
 @Composable
+private fun RemovalReasonSelector(
+    ownerSlot: OwnerWithSlots?,
+    selectedReason: MemberRemovalReason,
+    noImpactLabel: String,
+    onSelect: (MemberRemovalReason) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        val removeGap = ownerSlot?.health?.removeGapDays ?: 0
+        if (removeGap > 0) {
+            val daysFa = JalaliCalendar.toPersianDigits(removeGap.toString())
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(LimitBadgeBg)
+                    .border(1.dp, LimitBadgeBorder, RoundedCornerShape(11.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = LimitBadgeText,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = "هشدار فاصله اطمینان بین دو حذف: $daysFa روز مانده (امکان ادامه در صورت نیاز وجود دارد)",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = LimitBadgeText,
+                    lineHeight = 16.sp
+                )
+            }
+        }
+
+        Text(
+            text = "تاثیر روی امتیاز و فاصله اطمینان فمیلی:",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextPrimary
+        )
+
+        RemovalReasonOptionRow(
+            selected = selectedReason == MemberRemovalReason.ADMIN_REMOVAL,
+            title = "ریموو توسط ما (+۴ امتیاز)",
+            subtitle = "فعال‌سازی ۷ روز فاصله افزودن / ۱۰ روز فاصله حذف",
+            accent = DangerRose,
+            onClick = { onSelect(MemberRemovalReason.ADMIN_REMOVAL) }
+        )
+
+        RemovalReasonOptionRow(
+            selected = selectedReason == MemberRemovalReason.MEMBER_SELF_LEAVE,
+            title = "لفت دادن خود ممبر (+۲ امتیاز)",
+            subtitle = "بدون اعمال فاصله ۷ یا ۱۰ روزه حذف",
+            accent = AccentBlue,
+            onClick = { onSelect(MemberRemovalReason.MEMBER_SELF_LEAVE) }
+        )
+
+        RemovalReasonOptionRow(
+            selected = selectedReason == MemberRemovalReason.NO_HEALTH_IMPACT,
+            title = noImpactLabel,
+            subtitle = "مناسب اصلاح اشتباه تایپی یا ثبت نادرست",
+            accent = TextSecondary,
+            onClick = { onSelect(MemberRemovalReason.NO_HEALTH_IMPACT) }
+        )
+    }
+}
+
+@Composable
+private fun RemovalReasonOptionRow(
+    selected: Boolean,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) accent.copy(alpha = if (IsDarkTheme) 0.16f else 0.1f) else SurfaceInset)
+            .border(
+                1.dp,
+                if (selected) accent.copy(alpha = 0.6f) else GlassBorder,
+                RoundedCornerShape(11.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = onClick,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = accent,
+                unselectedColor = TextMuted
+            )
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) accent else TextPrimary
+            )
+            Text(
+                text = subtitle,
+                fontSize = 10.sp,
+                color = TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+fun RemoveMemberDialog(
+    item: MemberUiModel,
+    ownerSlot: OwnerWithSlots?,
+    onDismiss: () -> Unit,
+    onConfirm: (reason: MemberRemovalReason) -> Unit
+) {
+    var selectedReason by remember(item.member.id) {
+        mutableStateOf(
+            if (item.isActiveToday) MemberRemovalReason.ADMIN_REMOVAL
+            else MemberRemovalReason.NO_HEALTH_IMPACT
+        )
+    }
+
+    FlowDialogContainer(
+        title = "حذف اکانت ممبر",
+        subtitle = "${item.member.memberEmail} • درآمد ثبت‌شده این اکانت از گزارش‌ها حذف خواهد شد.",
+        onDismiss = onDismiss
+    ) {
+        RemovalReasonSelector(
+            ownerSlot = ownerSlot,
+            selectedReason = selectedReason,
+            noImpactLabel = "حذف بدون اثر روی امتیاز",
+            onSelect = { selectedReason = it }
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text("انصراف", color = TextSecondary)
+            }
+            Button(
+                onClick = { onConfirm(selectedReason) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = DangerRose,
+                    contentColor = OnGradient
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("حذف قطعی", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
 fun RefundMemberDialog(
     item: MemberUiModel,
+    ownerSlot: OwnerWithSlots?,
     onDismiss: () -> Unit,
-    onConfirm: (refundAmount: Long, stoppedEpochDay: Long, note: String) -> Unit
+    onConfirm: (
+        refundAmount: Long,
+        stoppedEpochDay: Long,
+        note: String,
+        removalReason: MemberRemovalReason
+    ) -> Unit
 ) {
     val remainingValue = (item.member.salePrice - item.accruedSoFar).coerceAtLeast(0L)
-    var refundText by remember { mutableStateOf(remainingValue.toString()) }
-    var stoppedEpochDay by remember { mutableLongStateOf(JalaliCalendar.todayEpochDay()) }
-    var note by remember { mutableStateOf("") }
+    var refundText by remember(item.member.id) { mutableStateOf(remainingValue.toString()) }
+    var stoppedEpochDay by remember(item.member.id) { mutableLongStateOf(JalaliCalendar.todayEpochDay()) }
+    var note by remember(item.member.id) { mutableStateOf("") }
+    var selectedReason by remember(item.member.id) {
+        mutableStateOf(
+            if (item.isActiveToday) MemberRemovalReason.ADMIN_REMOVAL
+            else MemberRemovalReason.NO_HEALTH_IMPACT
+        )
+    }
     var showDatePicker by remember { mutableStateOf(false) }
 
     if (showDatePicker) {
@@ -1480,6 +2522,13 @@ fun RefundMemberDialog(
             onClick = { showDatePicker = true }
         )
 
+        RemovalReasonSelector(
+            ownerSlot = ownerSlot,
+            selectedReason = selectedReason,
+            noImpactLabel = "توقف بدون اثر روی امتیاز",
+            onSelect = { selectedReason = it }
+        )
+
         FlowTextField(
             value = note,
             onValueChange = { note = it },
@@ -1495,7 +2544,12 @@ fun RefundMemberDialog(
             }
             Button(
                 onClick = {
-                    onConfirm(JalaliCalendar.parseAmountOrZero(refundText), stoppedEpochDay, note)
+                    onConfirm(
+                        JalaliCalendar.parseAmountOrZero(refundText),
+                        stoppedEpochDay,
+                        note,
+                        selectedReason
+                    )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnAccent),
                 shape = RoundedCornerShape(12.dp)
